@@ -1,0 +1,821 @@
+/*
+ * LTB Retro Bowl Mod: My Career. Skill points, playstyles, badges, player
+ * level, barber shop and equipment unlocks. Names and numbers live in
+ * ltb-data.js.
+ *
+ * Loaded after every other career file. It replaces some of their pages by
+ * registering the same page names, and changes gameplay only through
+ * RBC27.modifiers, for your own player, offline.
+ *
+ * Everything it saves sits in the career save at journey.build.ltb:
+ *   xp, bp        player level experience, badge points
+ *   badges        {badge id: tiers bought}
+ *   style         {position: playstyle id}
+ *   alloc         {skill: [prices paid]} while creating, so points can go back
+ *   tot           games, wins and 12+ rated games
+ *   tot           games, wins, strong (8+) and elite (12+) games
+ *   grow          {key: season, age, k: {skill: grown this season}}
+ *   goals         this season's goals and which are paid
+ *   floor         the stage a college or NFL start begins at
+ * Skill points are the career's own development points.
+ *
+ * Progression: a skill can only rise to the ceiling of your career stage, and
+ * only a few points a season. The weight room and practice follow the same
+ * two limits as skill points.
+ */
+(function (root) {
+  'use strict';
+  var node = typeof module !== 'undefined' && module.exports;
+  var D = node ? require('./ltb-data.js') : root && root.LTBData;
+  if (!D) return;
+  var RULES = D.RULES, B, Dev, G;
+  var PHYSICAL = 'speed acceleration agility strength balance stamina jumping durability recovery'.split(' ');
+  var MENTAL = 'awareness mentality footballIQ composure discipline workEthic leadership confidence toughness playbook'.split(' ');
+  function num(v) { v = Number(v); return Number.isFinite(v) ? v : 0; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function posOf(s) { return has(D.PLAYSTYLES, s.position) ? s.position : 'QB'; }
+
+  // ---- Rules --------------------------------------------------------------------
+  function mem(s) {
+    var b = B.build(s), l = b.ltb;
+    if (l) return l;
+    l = b.ltb = {v: 1, xp: 0, bp: RULES.startBP, badges: {}, style: {}, tot: {g: 0, w: 0, elite: 0}};
+    // A career started before LTB gets credit for the games it has played.
+    var years = (Array.isArray(s.seasons) ? s.seasons : []).concat(s.season || []);
+    years.forEach(function (y) { l.tot.g += num(y.g); l.tot.w += num(y.w); });
+    l.xp = l.tot.g * 150;
+    l.bp += l.tot.g + Math.floor(l.tot.g / 2);
+    return l;
+  }
+  function points(s) { return Dev.progress(s).points; }
+  function level(s) { return D.levelAt(mem(s).xp); }
+
+  // ---- Progression ----------------------------------------------------------------
+  function honors(s) {
+    var list = (mem(s).aw || {}).list || [], out = {honors: 0, big: 0};
+    list.forEach(function (e) { if (e.r === 'FINALIST' || e.y === 'SENIOR') return; out.honors++; if (D.MAJOR.indexOf(e.a) >= 0) out.big++; });
+    return out;
+  }
+  function record(s) { var t = mem(s).tot, h = honors(s); return {g: num(t.g), strong: num(t.strong), elite: num(t.elite), honors: h.honors, big: h.big}; }
+  function meets(need, r) { return !!need && Object.keys(need).every(function (k) { return num(r[k]) >= need[k]; }); }
+  function stage(s) {
+    var r = record(s), at = num(mem(s).floor);
+    for (var i = D.STAGES.length - 1; i > at; i--) if (meets(D.STAGES[i].need, r) || meets(D.STAGES[i].or, r)) return i;
+    return at;
+  }
+  function ceiling(s, key) {
+    var st = styleOf(s);
+    return Math.min(99, D.STAGES[stage(s)].cap + gifted(s) + (st && st.skills.slice(0, 3).indexOf(key) >= 0 ? D.SIGNATURE : 0));
+  }
+  function startOf(s) { return has(RULES.createCap, s.start) ? s.start : 'hs'; }
+  // Four and five star recruits have more in them from the start.
+  function gifted(s) { return Math.max(0, Math.min(5, num(s.initialStars || s.stars) || 3) - 3) * 2; }
+  function createCap(s) { return RULES.createCap[startOf(s)] + gifted(s); }
+  function growth(s) { return mem(s).grow || null; }
+  // Points a skill can still gain this season, before price and ceiling.
+  function spare(s, key) { var g = growth(s); return g ? Math.max(0, D.growLimit(g.age) - num(g.k[key])) : 99; }
+  function grows(s, key) { return !growth(s) || spare(s, key) > 0 && B.ratings(s)[key] < ceiling(s, key); }
+  function grew(s, key) { var g = growth(s); if (g) g.k[key] = num(g.k[key]) + 1; }
+  // A new season: the growth limits and the goals start over.
+  function season(s, key, age, pro) {
+    var l = mem(s);
+    if (l.grow && l.grow.key === key) { l.grow.age = age; return false; }
+    l.grow = {key: key, age: age, k: {}};
+    var hard = clamp(1 + (B.grade(s) - 72) * .012, .8, 1.3), strong = pro ? 7 : 5;
+    l.goals = {key: key, from: num(l.tot.strong), list: D.GOALS[posOf(s)].map(function (g) { var n = (pro ? g[2] : g[1]) * (g[0] === 'games' ? 1 : hard); return {k: g[0], n: n >= 100 ? Math.round(n / 50) * 50 : Math.max(1, Math.round(n)), t: g[3]}; })
+      .concat({k: 'strong', n: strong, t: 'GAMES RATED 8+'})};
+    return true;
+  }
+  // Pay the goals this season's numbers have reached. Returns the new ones.
+  function checkGoals(s, stats) {
+    var l = mem(s), g = l.goals, paid = [], d;
+    if (!g) return paid;
+    g.list.forEach(function (o) {
+      o.now = o.k === 'strong' ? num(l.tot.strong) - g.from : num(stats[o.k]);
+      if (!o.done && o.now >= o.n) { o.done = 1; paid.push(o); }
+    });
+    if (!paid.length) return paid;
+    d = Dev.progress(s);
+    d.points += paid.length * D.GOAL_SP;
+    if (!g.swept && g.list.every(function (o) { return o.done; })) { g.swept = 1; d.points += D.SWEEP_SP; l.bp += 2; paid.swept = true; }
+    s.development = d;
+    return paid;
+  }
+  function award(s, n) { var d = Dev.progress(s); d.points += n; s.development = d; }
+
+  // Buy up to n points of a skill. While creating, the price is remembered so
+  // the same points can be taken back.
+  function raise(s, key, n, creating) {
+    var l = mem(s), d = Dev.progress(s), cap = creating ? createCap(s) : ceiling(s, key), bought = 0;
+    while (bought < n) {
+      if (!creating && !grows(s, key)) break;
+      var now = B.ratings(s)[key], cost = D.skillCost(now);
+      if (!(now < cap) || d.points < cost || !B.train(s, key, 1)) break;
+      d.points -= cost;
+      if (!creating && !(root && root.LTB)) grew(s, key); // in the game, B.train counts it
+      if (creating) { l.alloc = l.alloc || {}; (l.alloc[key] = l.alloc[key] || []).push(cost); }
+      bought++;
+    }
+    s.development = d;
+    return bought;
+  }
+  function lower(s, key, n) {
+    var l = mem(s), paid = l.alloc && l.alloc[key], gains = B.build(s).gains, d = Dev.progress(s), back = 0;
+    while (paid && paid.length && back < n) { d.points += paid.pop(); gains[key] = Math.max(0, num(gains[key]) - 1); back++; }
+    s.development = d;
+    return back;
+  }
+  function refund(s) { Object.keys(mem(s).alloc || {}).forEach(function (k) { lower(s, k, 999); }); }
+  // Spend everything on a playstyle's skills, the first ones the most.
+  function autoSpend(s, keys, creating) {
+    var share = [4, 4, 3, 3, 2, 2, 1, 1], got = keys.map(function () { return 0; }), done = {};
+    for (var guard = 0; guard < 600; guard++) {
+      var best = -1, score = 0;
+      keys.forEach(function (k, i) {
+        var v = (share[i] || 1) / (got[i] + 1);
+        if (!done[k] && v > score) { best = i; score = v; }
+      });
+      if (best < 0) return;
+      if (raise(s, keys[best], 1, creating)) got[best]++;
+      else done[keys[best]] = true;
+    }
+  }
+  function styleOf(s) {
+    var id = mem(s).style[posOf(s)];
+    return D.PLAYSTYLES[posOf(s)].find(function (p) { return p.id === id; }) || null;
+  }
+  function setStyle(s, id, creating) {
+    var pos = posOf(s), st = D.PLAYSTYLES[pos].find(function (p) { return p.id === id; }), l = mem(s), b = B.build(s), d;
+    if (!st) return false;
+    if (creating) {
+      refund(s);
+      b.height = st.height; b.weight = st.weight;
+    } else if (l.style[pos]) {
+      if (l.style[pos] === id) return false;
+      d = Dev.progress(s);
+      if (d.points < RULES.styleSwitchSP) return false;
+      d.points -= RULES.styleSwitchSP;
+      s.development = d;
+    }
+    b.roles[pos] = st.role;
+    l.style[pos] = id;
+    if (creating) {
+      autoSpend(s, st.skills, true);
+      autoSpend(s, B.skills(pos), true); // a five star can cap the style's own skills
+      autoSpend(s, PHYSICAL.concat(MENTAL), true); // college and NFL starts have points left over
+    }
+    return true;
+  }
+  function customBuild(s) { refund(s); delete mem(s).style[posOf(s)]; }
+  // A new position has different skills: give the points back.
+  function settle(s) {
+    var l = mem(s), pos = posOf(s);
+    if (l.pos && l.pos !== pos) { refund(s); delete l.style[l.pos]; }
+    l.pos = pos;
+  }
+
+  function signature(s) { var st = styleOf(s); return st ? st.badge : ''; }
+  function tier(s, id) { return Math.min(4, num(mem(s).badges[id]) + (signature(s) === id ? 1 : 0)); }
+  function tiers(s) {
+    var out = {};
+    D.POSITION_BADGES[posOf(s)].forEach(function (id) { var t = tier(s, id); if (t) out[id] = t; });
+    return out;
+  }
+  function badgeCount(s, least) { var t = tiers(s); return Object.keys(t).filter(function (id) { return t[id] >= least; }).length; }
+  function nextTier(s, id) {
+    var t = tier(s, id), r = B.ratings(s), key = D.BADGES[id].gate.find(function (k) { return has(r, k); });
+    var out = {tier: t, key: key, now: r[key]};
+    if (t >= 4) { out.max = true; return out; }
+    out.cost = RULES.badgeCost[num(mem(s).badges[id])];
+    out.need = RULES.badgeGate[t];
+    out.rated = out.now >= out.need;
+    out.ok = out.rated && mem(s).bp >= out.cost;
+    return out;
+  }
+  function upgradeBadge(s, id) {
+    if (D.POSITION_BADGES[posOf(s)].indexOf(id) < 0) return false;
+    var n = nextTier(s, id), l = mem(s);
+    if (!n.ok) return false;
+    l.bp -= n.cost;
+    l.badges[id] = num(l.badges[id]) + 1;
+    return true;
+  }
+
+  // Your player finished a game.
+  function played(s, line, kind) {
+    var l = mem(s), d = Dev.progress(s), rating = clamp(num(line.rating), 0, 18), before = D.levelAt(l.xp).level;
+    var sp = rating >= RULES.eliteRating ? RULES.eliteSP : rating >= RULES.greatRating ? RULES.greatSP : RULES.gameSP;
+    var bp = rating >= RULES.eliteRating ? 2 : rating >= RULES.greatRating ? 1 : 0;
+    d.points += sp;
+    l.xp += Math.round(60 + rating * 9 + (line.win ? 25 : 0));
+    var now = D.levelAt(l.xp).level;
+    for (var i = before + 1; i <= now; i++) {
+      d.points += RULES.levelSP; sp += RULES.levelSP;
+      if (i % 5 === 0) bp += RULES.fiveLevelBP;
+    }
+    s.development = d;
+    delete l.alloc; // creation is over, so are refunds
+    l.bp += bp;
+    l.tot.g++;
+    if (line.win) l.tot.w++;
+    if (rating >= RULES.greatRating) l.tot.strong = num(l.tot.strong) + 1;
+    if (rating >= RULES.eliteRating) l.tot.elite++;
+    l.last = {sp: sp, bp: bp, level: now, up: now - before};
+    if (LTB.afterGame) LTB.afterGame(s, kind);
+    return l.last;
+  }
+
+  var NEEDS = {
+    hof: function (s) { return badgeCount(s, 4) >= 1; },
+    gold5: function (s) { return badgeCount(s, 3) >= 5; },
+    elite: function (s) { return num(mem(s).tot.elite) >= 10; },
+    wins25: function (s) { return num(mem(s).tot.w) >= 25; }
+  };
+  function unlocked(s, item) {
+    if (!item) return false;
+    if (item.need && !(NEEDS[item.need] && NEEDS[item.need](s))) return false;
+    return level(s).level >= (item.level || 1);
+  }
+  function lockText(item) { return item.need ? item.needText : 'REACH LEVEL ' + item.level; }
+  // Ratings your equipped gear adds on game day.
+  function gearBoost(s) {
+    var out = {}, worn = G ? G.wardrobe(s).equipped : {};
+    Object.keys(worn).forEach(function (slot) {
+      var boost = (G.items[worn[slot]] || {}).boost || {};
+      Object.keys(boost).forEach(function (k) {
+        (k === 'hands' ? B.skills(posOf(s)) : [k]).forEach(function (key) { out[key] = (out[key] || 0) + boost[k]; });
+      });
+    });
+    return out;
+  }
+
+  // ---- Hair ---------------------------------------------------------------------
+  var SKIN = [[93, 51, 36], [217, 160, 102], [238, 195, 154]];
+  function hairOf(a) { return a && a.ltbHair && has(D.HAIR, a.ltbHair) ? D.HAIR[a.ltbHair] : null; }
+  function dyeOf(a) { return (a && D.DYES[a.ltbDye] || D.DYES.black).rgb; }
+  // [x, y, colour] for each pixel of a hairstyle on the 32 pixel portrait,
+  // starting with the bare head under it.
+  function hairPixels(a, skin) {
+    var st = hairOf(a), out = [];
+    if (!st) return out;
+    skin = skin || SKIN[a.skin] || SKIN[1];
+    [[4, 13, 19], [5, 12, 20], [6, 11, 21], [7, 11, 21], [8, 11, 21]].forEach(function (row) {
+      for (var x = row[1]; x <= row[2]; x++) out.push([x, row[0], skin]);
+    });
+    var dye = dyeOf(a), cloth = st.cloth || dye;
+    var ink = {a: dye[0], b: dye[1], c: dye[2], s: skin, r: cloth[0], R: cloth[1],
+      k: skin.map(function (v, i) { return Math.round(v * .5 + dye[0][i] * .5); })};
+    st.rows.forEach(function (row, y) {
+      for (var x = 0; x < row.length; x++) if (ink[row[x]]) out.push([x + 7, y + st.top, ink[row[x]]]);
+    });
+    return out;
+  }
+  // The same picture as strips of one colour, [x, y, width, colour], for the
+  // game's own drawing. Kept until the look changes: it is drawn every frame.
+  var runs = {key: '', list: []};
+  function hairRuns(a) {
+    var key = [a.ltbHair, a.ltbDye, a.skin].join();
+    if (runs.key === key) return runs.list;
+    var grid = {}, list = [];
+    hairPixels(a).forEach(function (p) { (grid[p[1]] = grid[p[1]] || [])[p[0]] = p[2]; });
+    Object.keys(grid).forEach(function (y) {
+      grid[y].forEach(function (c, x) {
+        var last = list[list.length - 1];
+        if (last && last[1] === Number(y) && last[0] + last[2] === x && last[3].join() === c.join()) last[2]++;
+        else list.push([x, Number(y), 1, c]);
+      });
+    });
+    runs = {key: key, list: list};
+    return list;
+  }
+  function far(px, i, c) { return Math.abs(px[i] - c[0]) + Math.abs(px[i + 1] - c[1]) + Math.abs(px[i + 2] - c[2]); }
+  // Shave the portrait's own hair, then draw the chosen style.
+  function paintHair(px, w, a) {
+    if (!hairOf(a) || w !== 32) return;
+    var x, y, i, cheek = (12 * w + 13) * 4, skin = SKIN[a.skin] || SKIN[1];
+    if (px[cheek + 3] && far(px, cheek, skin) < 90) skin = [px[cheek], px[cheek + 1], px[cheek + 2]];
+    // Hair beside the jaw means this head came with long hair.
+    i = (14 * w + 10) * 4;
+    var long = px[i + 3] && far(px, i, skin) > 75;
+    if (long) {
+      [11, 12, 13, 19, 20, 21].forEach(function (x) {
+        for (var y = 13; y < 19; y++) {
+          var at = (y * w + x) * 4, edge = x === 11 || x === 21;
+          if (!px[at + 3] || far(px, at, skin) <= 75) continue;
+          if (edge && y > 14) px[at + 3] = 0;
+          else for (var n = 0; n < 3; n++) px[at + n] = skin[n];
+        }
+      });
+      px[(18 * w + 10) * 4 + 3] = px[(18 * w + 22) * 4 + 3] = 0;
+      // It also lies on the shoulders: use the shirt just below.
+      [7, 8, 9, 23, 24, 25].forEach(function (x) {
+        for (var n = 0; n < 4; n++) px[(18 * w + x) * 4 + n] = px[(19 * w + x) * 4 + n];
+      });
+    }
+    for (y = 0; y < 18; y++) for (x = 4; x < 28; x++) {
+      i = (y * w + x) * 4;
+      if (y < 9 || x < 10 || x > 22) { px[i + 3] = 0; continue; }
+      if (!px[i + 3]) continue;
+      var hairy = far(px, i, skin) > 75;
+      if (x === 10 || x === 22) { if (hairy || y > 13) px[i + 3] = 0; }
+      else if ((x === 11 || x === 21) && hairy && y < 13) { px[i] = skin[0]; px[i + 1] = skin[1]; px[i + 2] = skin[2]; }
+    }
+    hairPixels(a, skin).forEach(function (p) {
+      i = (p[1] * w + p[0]) * 4;
+      px[i] = p[2][0]; px[i + 1] = p[2][1]; px[i + 2] = p[2][2]; px[i + 3] = 255;
+    });
+  }
+  // Long hair shows below the back of the helmet: {part, rgb 0-255}.
+  function fieldHair(s) {
+    var a = s && s.journey && s.journey.build && s.journey.build.look, st = hairOf(a);
+    return st && st.field ? {part: 'hair' + st.field, rgb: dyeOf(a)[0]} : null;
+  }
+
+  var LTB = {record: record, stage: stage, ceiling: ceiling, createCap: createCap, spare: spare, grows: grows, grew: grew, season: season, checkGoals: checkGoals, award: award, mem: mem, points: points, level: level, raise: raise, lower: lower, refund: refund, setStyle: setStyle,
+    styleOf: styleOf, customBuild: customBuild, settle: settle, tier: tier, tiers: tiers, nextTier: nextTier,
+    upgradeBadge: upgradeBadge, played: played, unlocked: unlocked, gearBoost: gearBoost, badgeCount: badgeCount,
+    hairOf: hairOf, hairPixels: hairPixels, hairRuns: hairRuns, paintHair: paintHair, fieldHair: fieldHair,
+    use: function (builder, development, gear) { B = builder; Dev = development; G = gear; }};
+  if (node) { module.exports = LTB; return; }
+
+  // ---- Game ------------------------------------------------------------------------
+  var R = root.RBC27, C = root.RBC27Career, H = root.RBC27Journey, UI = root.RBC27UI, L = root.RBC27CareerLook;
+  B = root.RBC27CareerBuilder; Dev = root.RBC27CareerDevelopment; G = root.RBC27CareerGear;
+  if (!R || !C || !H || !UI || !L || !B || !Dev || !G) { console.error('[LTB] career files missing'); return; }
+  Object.keys(G.items).forEach(function (id) { G.items[id].level = 1; G.items[id].boost = D.OLD_BOOSTS[id] || {}; });
+  Object.assign(G.items, D.GEAR);
+  root.LTB = LTB;
+
+  // High school games, played or simmed.
+  var S = root.RBC27CareerSenior, seniorWeek = S.week;
+  S.week = function () {
+    var report = seniorWeek.apply(this, arguments);
+    try {
+      var h = root.global && root.global.rbCareerHS;
+      if (h && report && report.game && C.fullAllowed()) { if (!growth(h)) season(h, 'hs', 17, false); delete mem(h).goals; }
+      if (h && report && report.game && C.fullAllowed()) played(h, {rating: report.game.g, win: report.game.win}, 'hs');
+    } catch (e) { C.warn('LTB high school game', e); }
+    return report;
+  };
+  // This season's numbers so far, in the game's own stat names.
+  function seasonStats(x) {
+    if (x.pro) return x.pro.player && x.pro.player.stats || {};
+    var out = {games: num((x.s.season || {}).g)};
+    if (x.p != null) ['yards', 'touchdowns', 'int', 'sacks', 'tackles', 'rush_yards', 'rush_touchdowns'].forEach(function (k) { out[k] = num(C.get(x.p, 'season_' + k)); });
+    return out;
+  }
+  function payGoals(x) {
+    if (x.setup || x.preview) return;
+    var paid = checkGoals(x.s, seasonStats(x));
+    paid.forEach(function (g) { if (H.news) H.news(x, 'SEASON GOAL', g.n.toLocaleString('en-US') + ' ' + g.t.toLowerCase() + '. +' + D.GOAL_SP + ' skill points.'); });
+    if (paid.length) H.toast(paid.swept ? 'ALL SEASON GOALS HIT!   +' + (paid.length * D.GOAL_SP + D.SWEEP_SP) + ' SP   +2 BP' : 'GOAL: ' + paid[0].n.toLocaleString('en-US') + ' ' + paid[0].t + '   +' + paid.length * D.GOAL_SP + ' SP');
+  }
+  // Keep the season, the stage and the NFL rating up to date.
+  LTB.sync = function (x) {
+    if (!x || x.setup || x.preview) return;
+    var s = x.s, before = mem(s).seen, now, st = x.j.start;
+    // A career begun before stages existed: older starts skip the first rung.
+    if (mem(s).floor == null) mem(s).floor = st && (st.mode === 'nfl' || st.year >= 2) ? 1 : 0;
+    season(s, x.pro ? 'n' + x.pro.year : 'c' + num(x.m.gmlyear), x.pro ? num(x.pro.age) || 22 : 18 + clamp(num(x.m.gmlyear) - num(s.enrollmentYear), 0, 5), !!x.pro);
+    payGoals(x);
+    if (LTB.deals) LTB.deals.payYear(x);
+    now = stage(s);
+    if (before != null && now > before) { if (H.news) H.news(x, D.STAGES[now].name, 'A new career stage. Your skills can now reach ' + D.STAGES[now].cap + '.'); H.toast('YOU ARE NOW A ' + D.STAGES[now].name + '   CEILING ' + D.STAGES[now].cap); }
+    mem(s).seen = now;
+    if (x.pro && x.pro.player && !x.pro.retired) root.RBC27ProLeague.careerRate(x.m, B.grade(s));
+  };
+  // College results are in and the week has not moved yet.
+  R.week.listen('ltb.goals', {before: function () { try { var x = H.context(); if (x && !x.pro) payGoals(x); } catch (e) { C.warn('LTB goals', e); } }});
+  // Pro games: the league counts them, so credit any that are new.
+  H.week('ltb', function (x) {
+    var q = x.pro && x.pro.player;
+    if (!q) return;
+    root.setTimeout(function () { try { LTB.sync(H.context()); } catch (e) { C.warn('LTB progress', e); } }, 0);
+    var l = mem(x.s), g = num((q.stats || {}).games), year = x.pro.year, last = l.pro;
+    l.pro = {year: year, g: g};
+    if (!last) return;
+    var fresh = clamp(g - (last.year === year ? last.g : 0), 0, 4);
+    for (var i = 0; i < fresh; i++) played(x.s, {rating: LTB.life && LTB.life.proRating(x) || (q.start ? 9 : 5), win: false}, 'pro');
+  });
+
+  // ---- Screens ----------------------------------------------------------------------
+  var ui = H.ui, text = ui.text, box = ui.box, bar = ui.bar, gold = ui.gold, green = ui.green, muted = ui.muted;
+  var LOCK = '#ff9a93', INK = 'var(--j-ink,#211930)';
+  function label(k) { return k.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase(); }
+  function open(id) { return function () { H.open(id); }; }
+  function pct(b, t) { var v = b.v[t - 1], sign = /^(fewer|chance|slower)/.test(b.unit) ? '' : '+'; return sign + (b.plain ? v : Math.round(v * 1000) / 10 + '%'); }
+  function commit(x) { if (x.p != null) B.sync(x.s, x.m, x.p); if (x.pro && !x.preview) root.RBC27ProLeague.careerRate(x.m, B.grade(x.s)); }
+  function copy(x) {
+    var b = B.build(x.s);
+    return {...x.s, gear: x.s.gear, journey: {...x.s.journey, build: {...b, look: {...L.defaults(x.s, x.p)}}}};
+  }
+  // A badge: tier-coloured shield with its icon.
+  function shield(id, t, x, y, size) {
+    var c = t ? D.TIER_COLOR[t - 1] : '#5d4b75', dots = '';
+    D.ICONS[id].split('/').forEach(function (row, j) {
+      row.split('').forEach(function (p, i) { if (p === '#') dots += '<rect x="' + (i + 3) + '" y="' + (j + 2) + '" width="1.02" height="1.02"/>'; });
+    });
+    return '<svg aria-hidden="true" viewBox="0 0 13 13" shape-rendering="crispEdges" style="position:absolute;pointer-events:none;' + UI.at(x, y, size, size) + '">' +
+      '<path fill="' + c + '" d="M1 0H12V1H13V9H12V10H11V11H9V12H8V13H5V12H4V11H2V10H1V9H0V1H1Z"/>' +
+      '<path fill="' + (t ? '#241934' : '#30253f') + '" d="M2 1H11V2H12V8H11V9H10V10H8V11H5V10H3V9H2V8H1V2H2Z"/>' +
+      '<g fill="' + (t ? c : '#8a78a3') + '">' + dots + '</g></svg>';
+  }
+  function pipRow(t, x, y, w) {
+    var out = '';
+    for (var i = 0; i < 4; i++) out += box(x + i * (w + 2), y, w, 5, i < t ? D.TIER_COLOR[i] : 'var(--j-well,#160e28)');
+    return out;
+  }
+  function tileButton(title, detail, x, y, w, h, go, hot) {
+    return box(x, y, w, h, INK) + H.button(ui.cell(text(title, 8, 4, w - 14, 14, 9, hot ? gold : '#fff') +
+      text(detail, 8, 19, w - 14, 11, 7, hot ? green : muted)), x, y, w, h, go, 'j-quiet', true, {'aria-label': title});
+  }
+
+  H.page('player', function (x) {
+    LTB.sync(x);
+    var s = x.s, l = mem(s), b = B.build(s), r = B.ratings(s), lv = level(s), st = styleOf(s), club = ui.team(x), sp = points(s);
+    var color = !x.pro && root.RBC27TeamMenus && root.RBC27TeamMenus.colorFor && club.uid != null && root.RBC27TeamMenus.colorFor(club.uid);
+    var tint = color ? 'rgb(' + color.join(',') + ')' : 'var(--j-lift,#49345f)';
+    var name = B.nameOf(x, 'fname') + ' ' + B.nameOf(x, 'lname');
+    if (l.last && !l.last.seen) {
+      l.last.seen = true;
+      H.toast((l.last.up ? 'LEVEL ' + l.last.level + '!   ' : 'LAST GAME   ') + '+' + l.last.sp + ' SKILL POINTS   +' + l.last.bp + ' BADGE POINTS');
+    }
+    var out = box(10, 35, 164, 196, INK) + box(10, 35, 164, 111, tint) + ui.logo(club.uid, 17, 45, 25, !!x.pro) +
+      ui.portrait(x, 24, 47, 99) + L.portrait(x, 115, 89, 46, 'spr_player_edit_co') +
+      text(name, 16, 149, 152, 18, 11, '#fff', 'center') + text('#' + b.number + '  ' + x.pos + '   ' + B.sizeText(b), 16, 167, 152, 12, 8, muted, 'center') +
+      text(st ? st.name : B.role(s)[0], 16, 180, 152, 12, 8, gold, 'center') +
+      text(st ? 'PLAYS LIKE ' + st.like : 'CUSTOM BUILD', 16, 192, 152, 10, 7, muted, 'center') +
+      H.button('EDIT', 14, 204, 76, 26, open('builder'), 'j-quiet') + H.button('STATS', 94, 204, 76, 26, x.setup || x.preview ? open('stats') : function () { LTB.stats.openMine(); }, 'j-quiet');
+    out += box(184, 35, 286, 40, INK);
+    [['OVERALL', B.grade(s), '#fff'], ['LEVEL', lv.level, '#fff'], ['SKILL PTS', sp, gold], ['BADGE PTS', l.bp, gold]].forEach(function (c, i) {
+      out += text(c[0], 186 + 71 * i, 37, 68, 14, 7, muted, 'center') + text(c[1], 186 + 71 * i, 50, 68, 21, 12, c[2], 'center');
+    });
+    out += bar(184, 76, 286, 5, lv.into, lv.need, gold) + (x.setup ? '' : H.button(ui.cell(''), 184, 35, 286, 47, open('progress'), 'j-quiet', true, {'aria-label': 'Progress'}));
+    [[PHYSICAL, 'ATHLETIC', 'attributes'], [MENTAL, 'MENTAL', 'mental'], [B.skills(x.pos), x.pos + ' SKILLS', 'specialties']].forEach(function (g, i) {
+      var v = Math.round(g[0].reduce(function (n, k) { return n + r[k]; }, 0) / g[0].length);
+      out += H.button(ui.cell(text(g[1], 4, 3, 80, 13, 8, '#fff', 'center') + bar(11, 22, 45, 4, v, 99) + text(v, 58, 16, 24, 16, 8, gold, 'center')),
+        184 + 96 * i, 84, 92, 34, open(g[2]), 'j-quiet', true, {'aria-label': g[1]});
+    });
+    var owned = badgeCount(s, 1), worn = Object.keys(G.wardrobe(s).equipped).length;
+    var life = LTB.life, homes = life ? life.estate(s).homes : [], hurt = l.injury, wins = life ? life.awardBook(s).list.filter(function (e) { return e.r !== 'FINALIST'; }).length : 0;
+    if (life) life.freshToast(x);
+    var rows = [['SKILL POINTS', sp ? sp + ' to spend' : 'Play to earn', 'attributes', sp > 0],
+      ['BADGES', owned + ' owned, ' + l.bp + ' BP', 'badges', D.POSITION_BADGES[x.pos].some(function (id) { return nextTier(s, id).ok; })],
+      st && !x.setup ? ['PROGRESS', D.STAGES[stage(s)].name, 'progress'] : ['PLAYSTYLE', st ? st.name : 'Pick a style', 'playstyles', !st],
+      ['LOCKER', worn + ' of ' + D.SLOTS.length + ' slots', 'equipment'],
+      ['REAL ESTATE', x.setup ? 'At home' : homes.length ? homes.length + (homes.length === 1 ? ' home' : ' homes') : 'Buy a home', 'homes'],
+      ['AWARDS', wins ? wins + ' won' : 'Trophy case', 'trophies', wins > 0],
+      ['RANKINGS', x.setup ? 'National recruit' : x.pro ? 'NFL Top 100' : 'NFL draft board', 'rankings'],
+      ['HEALTH', hurt ? hurt.name : 'Healthy', 'health', !!hurt],
+      x.setup ? ['SIGNATURES', 'Traits', 'traits'] : ['MORE', 'Talents, record', 'playerMore']];
+    rows.forEach(function (row, i) {
+      out += tileButton(row[0], row[1], 184 + 97 * (i % 3), 122 + 37 * Math.floor(i / 3), 93, 34, open(row[2]), row[3]);
+    });
+    return {title: 'MY PLAYER', extra: out, destinations: !x.setup};
+  });
+
+  H.page('playerMore', function (x) {
+    var gem = root.RBC27RecruitGems && root.RBC27RecruitGems.info(Dev.role(x.s, x.p), Dev.gemId(x.s, x.p)), out = '';
+    [['TALENTS', gem ? gem.trait.label : 'Position gem path for college players', 'talents'], ['SIGNATURE TRAITS', 'Traits you earn by playing', 'traits'],
+      ['CAREER RECORD', 'Legacy score, stats, headlines and photos', 'legacy'], ['BARBER SHOP', 'Hairstyles and colors', 'barber'], ['MONEY', 'Bank, bills and marketplace', 'lifestyle']].forEach(function (r, i) {
+      out += H.rowLink(r[0], r[1], open(r[2]), 10, 36 + i * 38, 460, 37);
+    });
+    return {title: 'MORE', extra: out};
+  });
+
+  var HELP = {speed: 'Top speed', acceleration: 'Speed and burst', agility: 'Speed and burst', strength: 'Contact power', balance: 'Power rating',
+    stamina: 'Stay fresh', durability: 'Stay fresh', recovery: 'Stay fresh', jumping: 'Catch reach', release: 'Release burst',
+    contestedCatch: 'Catch reach', ballSkills: 'Catch reach', throwPower: 'Throwing power', kickPower: 'Kicking power',
+    tackling: 'Contact power', runBlock: 'Contact power'};
+  // PROGRESS: the career ladder, this season's goals and how much growth is left.
+  H.page('progress', function (x) {
+    LTB.sync(x);
+    var s = x.s, l = mem(s), at = stage(s), r = record(s), out = box(10, 34, 214, 197, INK) + text('CAREER LADDER', 18, 37, 120, 13, 8, gold) + text('CEILING', 150, 37, 66, 13, 7, muted, 'right');
+    var WORD = {g: 'GAMES', strong: 'RATED 8+', elite: 'RATED 12+', honors: 'HONORS', big: 'MAJORS'};
+    D.STAGES.forEach(function (st, i) {
+      var y = 204 - 30 * i, on = i === at, done = i < at;
+      out += box(14, y, 206, 27, on ? 'var(--j-sel,#76557c)' : 'var(--j-strip,#372a50)') + box(14, y, 4, 27, on ? gold : done ? green : 'var(--j-off,#59486b)') + text(st.name, 24, y + 2, 140, 13, 9, on ? gold : done ? green : '#fff') + text(Math.min(99, st.cap + gifted(s)), 170, y, 44, 27, 12, on ? gold : done ? green : muted, 'right') +
+        text(on ? 'YOU ARE HERE' : done ? 'DONE' : st.text, 24, y + 14, 150, 12, 7, on ? '#fff' : muted);
+    });
+    var next = D.STAGES[at + 1];
+    out += box(232, 34, 238, 58, INK) + text(next ? 'NEXT: ' + next.name : 'TOP OF THE LADDER', 240, 37, 222, 13, 8, gold);
+    if (next) Object.keys(next.need).forEach(function (k, i) { var y = 51 + i * 14; out += text(WORD[k], 240, y, 60, 14, 7, muted) + bar(304, y + 5, 106, 5, r[k], next.need[k], r[k] >= next.need[k] ? green : gold) + text(Math.min(r[k], next.need[k]) + ' / ' + next.need[k], 414, y, 48, 14, 8, '#fff', 'right'); });
+    if (next && next.or) Object.keys(next.or).forEach(function (k) { out += text('OR ' + next.or[k] + ' GAMES ' + WORD[k] + ' (' + Math.min(r[k], next.or[k]) + ')', 240, 78, 222, 12, 7, muted); });
+    var g = l.goals, stats = x.preview ? {} : seasonStats(x);
+    out += box(232, 97, 238, 77, INK) + text('SEASON GOALS', 240, 100, 120, 13, 8, gold) + text('+' + D.GOAL_SP + ' SP EACH', 372, 100, 90, 13, 7, green, 'right');
+    if (!g) out += text('Goals are set when the season starts.', 240, 130, 222, 14, 8, muted, 'center');
+    else g.list.forEach(function (o, i) {
+      var y = 115 + i * 19, now = o.k === 'strong' ? num(l.tot.strong) - g.from : num(stats[o.k]);
+      out += text(o.t, 240, y, 134, 11, 7, o.done ? green : '#fff') + text(o.done ? 'DONE' : Math.max(0, Math.round(now)).toLocaleString('en-US') + ' / ' + o.n.toLocaleString('en-US'), 376, y, 86, 11, 8, o.done ? green : '#fff', 'right') + bar(240, y + 12, 222, 4, now, o.n, o.done ? green : gold);
+    });
+    var gr = l.grow, used = gr ? Object.keys(gr.k).filter(function (k) { return gr.k[k]; }).sort(function (a, b) { return gr.k[b] - gr.k[a]; }) : [], lim = gr ? D.growLimit(gr.age) : D.growLimit(18);
+    out += box(232, 179, 238, 52, INK) + text('GROWTH THIS SEASON', 240, 182, 140, 13, 8, gold) + text('MAX +' + lim + ' A SKILL', 372, 182, 90, 13, 7, muted, 'right') +
+      (used.length ? used.slice(0, 4).map(function (k, i) { return text(label(k) + ' +' + gr.k[k], 240 + 113 * (i % 2), 198 + 15 * Math.floor(i / 2), 109, 14, 8, gr.k[k] >= lim ? gold : '#fff'); }).join('') : ui.para('Skill points, the weight room and practice all count.', 240, 197, 222, 2, 7.5, muted, 13));
+    return {title: 'PROGRESS', extra: out, footer: text(points(s) + ' SP', 152, 237, 70, 29, 9, gold) + H.button('SPEND SKILL POINTS', 290, 237, 180, 29, open('attributes'), 'j-primary')};
+  });
+
+  function skillPage(x, start) {
+    LTB.sync(x);
+    var f = H.frame(), s = x.s, creating = H.creating(), pos = posOf(s), sets = [PHYSICAL, MENTAL, B.skills(pos)];
+    if (creating) settle(s);
+    var tab = f.tab == null ? start : f.tab, keys = sets[tab], r = B.ratings(s), sp = points(s), alloc = mem(s).alloc || {};
+    var step = f.step || 1, k = keys.indexOf(f.key) >= 0 ? f.key : keys[0], cap = creating ? createCap(s) : ceiling(s, k), worn = gearBoost(s), left = creating ? 99 : spare(s, k);
+    var names = ['ATHLETIC', 'MENTAL', pos + ' SKILLS'], roster = x.p != null && !x.pro, w = roster ? 90 : 120, out = '';
+    names.forEach(function (n, i) {
+      out += H.button(n, 10 + i * w, 33, w - 3, 27, function () { f.tab = i; f.key = null; }, tab === i ? 'j-selected' : 'j-tab');
+    });
+    if (roster) out += H.button('ROSTER', 10 + 3 * w, 33, w - 3, 27, open('roster'), 'j-tab');
+    out += box(375, 33, 95, 27) + text(sp + ' SP', 378, 34, 89, 25, 11, sp ? gold : muted, 'center');
+    keys.forEach(function (key, i) {
+      var left = 10 + 232 * (i % 2), y = 64 + 28 * Math.floor(i / 2), v = r[key], paid = alloc[key] && alloc[key].length;
+      var plus = v < (creating ? cap : ceiling(s, key)) && (creating || spare(s, key) > 0) && sp >= D.skillCost(v);
+      out += box(left, y, 228, 26) + H.button(label(key), left, y, 112, 26, function () { f.key = key; }, key === k ? 'j-selected' : 'j-flat') +
+        bar(left + 116, y + 10, 26, 6, v, 99, key === k ? gold : green) + text(v, left + 144, y, 22, 26, 8, paid ? gold : '#fff', 'center') +
+        H.button('-', left + 168, y, 28, 26, creating && paid ? function () { f.key = key; lower(s, key, step); commit(x); } : null, 'j-tab') +
+        H.button('+', left + 198, y, 30, 26, plus ? function () { f.key = key; raise(s, key, step, creating); commit(x); } : null, 'j-primary');
+    });
+    var gates = D.POSITION_BADGES[pos].filter(function (id) { return D.BADGES[id].gate.find(function (g) { return has(r, g); }) === k; })
+      .map(function (id) { return D.BADGES[id].name; }).join(', ');
+    var help = r[k] >= cap ? (creating ? 'MAX WHILE CREATING' : cap >= 99 ? 'MAXED OUT' : 'AT YOUR ' + D.STAGES[stage(s)].name + ' CEILING') : !left ? 'NO MORE GROWTH THIS SEASON' : '+1 COSTS ' + D.skillCost(r[k]) + ' SP' + (creating ? '' : ', ' + left + ' LEFT THIS SEASON');
+    out += box(10, 206, 460, 25, '#413059') + text(label(k) + ' ' + r[k] + (creating ? '' : ' OF ' + cap) + (worn[k] ? ' (+' + worn[k] + ' GEAR)' : '') + '   ' + help, 17, 206, 286, 25, 8, gold) +
+      text(gates ? 'BADGES: ' + gates : HELP[k] || (tab === 1 ? 'Handling and awareness' : pos + ' handling'), 306, 206, 157, 25, 7, green, 'right');
+    var foot = H.button('x' + step, 152, 237, 44, 29, function () { f.step = step === 1 ? 5 : 1; }, 'j-tab') +
+      H.button('PLAYSTYLE', 200, 237, 112, 29, open('playstyles'), 'j-tab') +
+      (creating ? H.button('RESET', 51, 237, 97, 29, function () { customBuild(s); commit(x); }, 'j-flat') : '') +
+      H.button(creating ? 'DONE' : 'BADGES', 316, 237, 154, 29, open(creating ? 'builder' : 'badges'), 'j-primary');
+    return {title: 'SKILL POINTS', extra: out, footer: foot};
+  }
+  ['attributes', 'mental', 'specialties'].forEach(function (id, i) { H.page(id, function (x) { return skillPage(x, i); }); });
+
+  H.page('playstyles', function (x) {
+    var s = x.s, f = H.frame(), creating = H.creating(), pos = posOf(s), now = styleOf(s), out = '';
+    if (creating) settle(s);
+    var pick = creating ? now && now.id : f.pick || now && now.id, sp = points(s);
+    D.PLAYSTYLES[pos].forEach(function (st, i) {
+      var left = 10 + 232 * (i % 2), y = 34 + 66 * Math.floor(i / 2), badge = D.BADGES[st.badge];
+      out += H.button(ui.cell(text(st.name, 8, 4, 172, 15, 10, gold) + text('PLAYS LIKE ' + st.like, 8, 20, 172, 11, 7, '#fff') +
+        text(st.skills.slice(0, 2).map(label).join(', '), 8, 33, 172, 10, 7, green) + text('SIGNATURE BADGE: ' + badge.name, 8, 45, 172, 10, 7, muted) +
+        shield(st.badge, st.id === (now && now.id) ? Math.max(1, tier(s, st.badge)) : 1, 184, 12, 36)), left, y, 228, 62, function () {
+        if (!creating) { f.pick = st.id; return; }
+        setStyle(s, st.id, true); commit(x);
+        H.toast(st.name + '   POINTS SPENT FOR YOU');
+      }, pick === st.id ? 'j-selected' : 'j-tab', true, {'aria-label': st.name + ', plays like ' + st.like});
+    });
+    var foot;
+    if (creating) foot = H.button('CUSTOM BUILD', 152, 237, 150, 29, function () { customBuild(s); commit(x); H.open('attributes'); }, now ? 'j-flat' : 'j-selected') +
+      H.button('SKILL POINTS', 306, 237, 164, 29, open('attributes'), 'j-primary');
+    else {
+      var change = pick && pick !== (now && now.id), cost = now ? RULES.styleSwitchSP : 0;
+      foot = text(sp + ' SP', 152, 237, 80, 29, 9, gold) + H.button(!change ? 'CURRENT STYLE' : sp < cost ? 'NEED ' + cost + ' SP' : cost ? 'SWITCH FOR ' + cost + ' SP' : 'CHOOSE STYLE',
+        290, 237, 180, 29, change && sp >= cost ? function () { if (setStyle(s, pick, false)) { commit(x); f.pick = null; H.toast('PLAYSTYLE SET'); } } : null, 'j-primary');
+    }
+    return {title: pos + ' PLAYSTYLES', extra: out, footer: foot};
+  });
+
+  H.page('badges', function (x) {
+    var s = x.s, f = H.frame(), pos = posOf(s), ids = D.POSITION_BADGES[pos], id = ids.indexOf(f.badge) >= 0 ? f.badge : ids[0], out = '', sig = signature(s);
+    ids.forEach(function (key, i) {
+      var left = 10 + 232 * (i % 2), y = 33 + 41 * Math.floor(i / 2), n = nextTier(s, key), t = n.tier;
+      out += H.button(ui.cell(shield(key, t, 5, 3, 32) + text(D.BADGES[key].name + (sig === key ? ' *' : ''), 43, 3, 118, 14, 9, '#fff') +
+        text(t ? D.TIERS[t - 1] : 'LOCKED', 160, 3, 62, 14, 7, t ? D.TIER_COLOR[t - 1] : muted, 'right') + pipRow(t, 43, 25, 14) +
+        text(n.max ? 'MAXED' : label(n.key) + ' ' + n.now + '/' + n.need, 112, 20, 110, 13, 7, n.max ? gold : n.rated ? green : LOCK, 'right')),
+      left, y, 228, 38, function () { f.badge = key; }, key === id ? 'j-selected' : 'j-tab', true, {'aria-label': D.BADGES[key].name});
+    });
+    var b = D.BADGES[id], n = nextTier(s, id), bp = mem(s).bp;
+    out += box(10, 199, 460, 32, '#413059') + text(b.text + (sig === id ? '   (* free tier from your playstyle)' : ''), 17, 200, 446, 15, 8) +
+      text((n.tier ? D.TIERS[n.tier - 1] + ' ' + pct(b, n.tier) : 'LOCKED') + (n.max ? '' : '  >  ' + D.TIERS[n.tier] + ' ' + pct(b, n.tier + 1)) + '  ' + b.unit, 17, 215, 446, 14, 8, gold);
+    var action = n.max ? 'MAXED OUT' : !n.rated ? 'NEEDS ' + label(n.key) + ' ' + n.need : bp < n.cost ? 'NEED ' + n.cost + ' BP' : (n.tier ? 'UPGRADE' : 'UNLOCK') + ' FOR ' + n.cost + ' BP';
+    return {title: pos + ' BADGES', extra: out, footer: text(bp + ' BADGE POINTS', 152, 237, 120, 29, 8, bp ? gold : muted) +
+      H.button(action, 276, 237, 194, 29, n.ok ? function () {
+        if (upgradeBadge(s, id)) H.toast(b.name + '   ' + D.TIERS[tier(s, id) - 1] + '!');
+      } : null, 'j-primary')};
+  });
+
+  // ---- Barber shop ----------------------------------------------------------------
+  var STYLE_IDS = [''].concat(Object.keys(D.HAIR).sort(function (a, b) { return D.HAIR[a].level - D.HAIR[b].level; }));
+  var DYE_IDS = Object.keys(D.DYES);
+  H.page('barber', function (x) {
+    var s = x.s, f = H.frame(), look = L.defaults(s, x.p), tab = f.tab || 0, out = '';
+    var hair = f.hair == null ? look.ltbHair || '' : f.hair, dye = f.dye || look.ltbDye || 'black';
+    function trial(h, d) { var t = copy(x); t.journey.build.look.ltbHair = h; t.journey.build.look.ltbDye = d; return {...x, s: t}; }
+    var item = tab ? D.DYES[dye] : D.HAIR[hair], free = (!hair || unlocked(s, D.HAIR[hair])) && unlocked(s, D.DYES[dye]);
+    out += box(10, 34, 150, 197) + text(hair ? D.HAIR[hair].name : 'NATURAL', 14, 38, 142, 16, 9, gold, 'center') + L.portrait(trial(hair, dye), 17, 56, 136, 'head') +
+      text(hair ? D.DYES[dye].name : 'YOUR HEAD\'S OWN HAIR', 14, 196, 142, 14, 8, '#fff', 'center') +
+      text(free ? 'LEVEL ' + level(s).level : lockText(hair && !unlocked(s, D.HAIR[hair]) ? D.HAIR[hair] : D.DYES[dye]), 14, 212, 142, 14, 8, free ? muted : LOCK, 'center');
+    out += L.tabs(['STYLE', 'COLOR'], 166, 33, 304, {get tab() { return tab; }, set tab(v) { f.tab = v; f.page = 0; }});
+    var ids = tab ? DYE_IDS : STYLE_IDS, pages = Math.ceil(ids.length / 10), page = clamp(f.page == null ? Math.floor(Math.max(0, ids.indexOf(tab ? dye : hair)) / 10) : f.page, 0, pages - 1);
+    ids.slice(page * 10, page * 10 + 10).forEach(function (id, i) {
+      var it = tab ? D.DYES[id] : D.HAIR[id], l = 166 + 61 * (i % 5), y = 63 + 85 * Math.floor(i / 5), ok = !it || unlocked(s, it), on = id === (tab ? dye : hair);
+      var art = tab ? box(10, 8, 40, 22, 'rgb(' + it.rgb[0] + ')') + box(10, 30, 40, 9, 'rgb(' + it.rgb[1] + ')') + box(16, 12, 14, 5, 'rgb(' + it.rgb[2] + ')') : L.portrait(trial(id, dye), 6, 3, 48, 'head');
+      out += H.button(ui.cell(art + text(it ? it.name : 'NATURAL', 2, 54, 56, 12, 7, '#fff', 'center') + text(ok ? '' : 'LEVEL ' + it.level, 2, 67, 56, 11, 7, LOCK, 'center')),
+        l, y, 60, 82, function () { if (tab) f.dye = id; else f.hair = id; }, on ? 'j-selected' : 'j-tab', true, {'aria-label': it ? it.name : 'Natural'});
+    });
+    var same = hair === (look.ltbHair || '') && dye === (look.ltbDye || 'black'), foot = '';
+    if (pages > 1) foot += H.button('<', 166, 237, 34, 29, function () { f.page = (page + pages - 1) % pages; }, 'j-tab') +
+      text((page + 1) + ' / ' + pages, 202, 237, 50, 29, 8, muted, 'center') + H.button('>', 254, 237, 34, 29, function () { f.page = (page + 1) % pages; }, 'j-tab');
+    foot += H.button(same ? 'WEARING IT' : free ? 'GET THE CUT' : 'LOCKED', 316, 237, 154, 29, same || !free ? null : function () {
+      var a = L.defaults(x.s, x.p);
+      a.ltbHair = hair; a.ltbDye = dye;
+      H.toast('FRESH CUT');
+    }, 'j-primary');
+    return {title: 'BARBER SHOP', extra: out, footer: foot};
+  });
+
+  // ---- Locker and store ----------------------------------------------------------------
+  function boostText(boost, short) {
+    return Object.keys(boost || {}).map(function (k) {
+      return '+' + boost[k] + ' ' + (short ? {speed: 'SPD', acceleration: 'ACC', agility: 'AGI', strength: 'STR', balance: 'BAL', stamina: 'STA', recovery: 'REC',
+        awareness: 'AWR', durability: 'DUR', toughness: 'TGH', composure: 'CMP', confidence: 'CNF', hands: 'SKL'}[k] || label(k) : k === 'hands' ? 'POSITION SKILLS' : label(k));
+    }).join(short ? ' ' : ', ');
+  }
+  H.page('equipment', function (x) {
+    var g = G.wardrobe(x.s), look = L.defaults(x.s, x.p), out = L.stage(x, 'spr_player_edit_co', 'HOME UNIFORM'), sum = {};
+    D.SLOTS.forEach(function (slot, i) {
+      var it = G.items[g.equipped[slot[0]]], l = 180 + 147 * (i % 2), y = 34 + 32 * Math.floor(i / 2);
+      if (it) Object.keys(it.boost || {}).forEach(function (k) { sum[k] = (sum[k] || 0) + it.boost[k]; });
+      out += tileButton(slot[1], it ? it.name : slot[0] === 'helmet' ? 'Team standard' : 'Tap to equip', l, y, 143, 30, function () { H.open('wardrobe'); H.frame().tab = i; H.refresh(); }, !!it) + (it && slot[0] === 'helmet' ? LTB.style.helmet(g.equipped.helmet, x, l + 111, y + 2, 29) : '');
+    });
+    var ink = look.ltbTat || {}, inked = ['left', 'right', 'neck'].filter(function (k) { return ink[k]; }).length;
+    out += tileButton('TATTOOS', inked ? inked + (inked === 1 ? ' piece' : ' pieces') : 'Clean skin', 327, 130, 143, 30, open('tattoos'), inked > 0);
+    out += box(180, 163, 290, 28, '#413059') + text('GAME DAY BOOSTS', 188, 164, 274, 13, 8, gold) +
+      text(boostText(sum, Object.keys(sum).length > 2) || 'Better gear unlocks as you level up', 188, 177, 274, 13, 8, Object.keys(sum).length ? green : muted) +
+      H.button('BARBER SHOP', 180, 194, 143, 18, open('barber'), 'j-primary') + H.button('FACE', 327, 194, 143, 18, open('appearance'), 'j-tab') +
+      H.button('CARD EXTRAS', 180, 215, 143, 18, open('accessories'), 'j-tab') + H.button('OUTFITS', 327, 215, 143, 18, open('profiles'), 'j-tab');
+    return {title: 'LOCKER', extra: out, footer: text('LEVEL ' + level(x.s).level + '   ' + (look.ltbHair ? D.HAIR[look.ltbHair].name : 'NATURAL HAIR'), 152, 237, 310, 29, 8, muted, 'right')};
+  });
+  H.page('wardrobe', function (x) {
+    var s = x.s, g = G.wardrobe(s), f = H.frame(), tab = f.tab || 0, slot = D.SLOTS[tab][0], cash = num(s.money);
+    var ids = Object.keys(G.items).filter(function (id) { return G.items[id].slot === slot; }).sort(function (a, b) {
+      var p = G.items[a], q = G.items[b];
+      return (p.need ? 1 : 0) - (q.need ? 1 : 0) || p.level - q.level || p.price - q.price;
+    });
+    var id = ids.indexOf(f.item) >= 0 ? f.item : g.equipped[slot] || ids[0], it = G.items[id];
+    var owned = g.owned.indexOf(id) >= 0, worn = g.equipped[slot] === id, open_ = owned || unlocked(s, it);
+    var pages = Math.ceil(ids.length / 8), page = clamp(f.page == null ? Math.floor(ids.indexOf(id) / 8) : f.page, 0, pages - 1);
+    function wearing(key) { var t = copy(x), e = {...g.equipped}; e[slot] = key; t.gear = {owned: g.owned.concat(key), equipped: e}; return {...x, s: t}; }
+    var out = L.tabs(D.SLOTS.map(function (v) { return v[1]; }), 10, 33, 460, {get tab() { return tab; }, set tab(v) { f.tab = v; f.page = null; f.item = null; }});
+    var lid = slot === 'helmet' && LTB.style;
+    out += box(10, 64, 122, 167) + (lid ? box(13, 67, 116, 96, 'var(--j-lift,#49345f)') + LTB.style.helmet(id, x, 17, 69, 108) + text(it.safe > 0 ? Math.round(it.safe * 100) + '% FEWER CONCUSSIONS' : it.safe < 0 ? 'MORE CONCUSSIONS' : 'STANDARD PROTECTION', 13, 165, 116, 12, 7, it.safe < 0 ? LOCK : '#fff', 'center') :
+      L.portrait(wearing(id), 13, 62, 116, 'spr_player_edit_co')) + text(it.name, 13, 180, 116, 14, 8, gold, 'center') +
+      ui.para(open_ ? (lid ? it.text : boostText(it.boost) || 'Style only') : lockText(it), 17, 195, 112, 3, 7, open_ ? green : LOCK, 11);
+    ids.slice(page * 8, page * 8 + 8).forEach(function (key, i) {
+      var v = G.items[key], mine = g.owned.indexOf(key) >= 0, ok = mine || unlocked(s, v), l = 136 + 84 * (i % 4), y = 64 + 84 * Math.floor(i / 4);
+      out += H.button(ui.cell((lid ? LTB.style.helmet(key, x, 15, 2, 51) : L.portrait(wearing(key), 19, 0, 44, 'spr_player_edit_co')) + text(v.name.replace(/^(RIDDELL|SCHUTT|XENITH|VICIS|LIGHT) /, '').replace(/ (SLEEVES|CLEATS|SOCKS|VISOR|GLOVES|TOWEL)$/, ''), 2, 45, 78, 12, 8, '#fff', 'center') +
+        text(g.equipped[slot] === key ? 'EQUIPPED' : mine ? 'OWNED' : !ok ? v.need ? 'SPECIAL' : 'LEVEL ' + v.level : v.price ? '$' + v.price : 'FREE', 2, 57, 78, 11, 7, ok ? gold : LOCK, 'center') +
+        text(boostText(v.boost, true), 2, 68, 78, 10, 6, green, 'center')), l, y, 82, 81, function () { f.item = key; f.page = page; }, key === id ? 'j-selected' : 'j-tab', true, {'aria-label': v.name});
+    });
+    function buy() {
+      var next = G.change(s, id);
+      if (!next || (!owned && !unlocked(s, it))) return H.toast('Not enough cash.');
+      if (!owned && it.price && root.RBC27CareerSocial && root.RBC27CareerSocial.purchase) {
+        if (!root.RBC27CareerSocial.purchase(s, it.price, it.name)) return H.toast('Not enough cash.');
+        s.gear = next.gear;
+      } else Object.assign(s, next);
+      H.toast(it.name + (worn ? ' OFF' : ' EQUIPPED'));
+    }
+    var short = !owned && cash < it.price, foot = '';
+    if (pages > 1) foot += H.button(page ? '<' : '>', 152, 237, 34, 29, function () { f.page = (page + 1) % pages; }, 'j-tab');
+    foot += text('$' + cash.toLocaleString('en-US'), 192, 237, 96, 29, 9, gold, 'center') +
+      H.button(!open_ ? 'LOCKED' : worn ? 'TAKE OFF' : owned ? 'EQUIP' : short ? 'NEED $' + it.price : it.price ? 'BUY FOR $' + it.price : 'EQUIP FREE',
+        292, 237, 178, 29, open_ && !short ? buy : null, 'j-primary');
+    return {title: 'FIELD STORE', extra: out, footer: foot};
+  });
+
+  // ---- Game day -----------------------------------------------------------------------
+  // p.ltb is set on your own player only, when the engine builds the play.
+  var live = null, drive = {key: '', said: {}};
+  function career(p, c) {
+    if (!p || !c || !C.fullAllowed() || C.onlineBusy() || !root.RBC27CareerMatchday || !root.RBC27CareerMatchday.mine(p, c)) return null;
+    var hs = root.global && root.global.rbCareerHS, s = hs && hs.stage === 'game' ? hs : C.state();
+    return s && s.journey && s.journey.build ? s : null;
+  }
+  function power(p, id) { var t = p && p.ltb && p.ltb[id]; return t ? D.BADGES[id].v[t - 1] : 0; }
+  function closeLate(c) {
+    var score = c.gmlteam_score || [];
+    return num(c.gmlquarter) >= 4 && Math.abs(num(score[0]) - num(score[1])) <= 8;
+  }
+  // Pop the badge's name over the player, once a drive.
+  function say(p, id) {
+    var c = R.controller(), t = p && p.ltb && p.ltb[id];
+    if (!t || !c || !Number.isFinite(p.x)) return;
+    var key = num(c.gmldrives) + ':' + num(c.gmlquarter);
+    if (drive.key !== key) drive = {key: key, said: {}};
+    if (drive.said[id]) return;
+    try {
+      var word = D.BADGES[id].name;
+      root.gml_Script_s_fieldtxt(p, p, word);
+      var list = root.GetWithArray(root.YYASSET_REF(0x72)) || [];
+      Object.keys(list).forEach(function (k) {
+        if (!list[k] || list[k].gmltxt !== word) return;
+        var rgb = parseInt(D.TIER_COLOR[t - 1].slice(1), 16);
+        list[k].gmlcolour = ((rgb & 255) << 16) | (rgb & 0xff00) | (rgb >> 16);
+        drive.said[id] = true;
+      });
+    } catch (e) { C.warn('LTB badge text', e); }
+  }
+  function mod(name, fn) { R.modifiers(name).add('ltb/badges', fn); }
+
+  mod('ratings.matchSetup', function (_, ctx) {
+    var p = ctx.player, c = ctx.cont;
+    if (!p) return;
+    if (p.ltb) { p.ltb = null; p.ltbDodge = 0; }
+    var s = career(p, c);
+    if (!s) return;
+    p.ltb = tiers(s);
+    live = {p: p, c: c};
+    var clutch = closeLate(c) ? power(p, 'clutch') : 0;
+    function times(key, by) { if (by && Number.isFinite(p[key])) p[key] *= 1 + by; }
+    var speed = clutch + (p.gmloffense ? power(p, 'breakaway') : Math.max(power(p, 'motor'), power(p, 'lockdown')));
+    ['gmlmy_accel', 'rbOffenseSpeedCap', 'rbDefenseSpeedCap'].forEach(function (k) { times(k, speed); });
+    times('gmlskill', clutch * 2);
+    times('gmlstamina', power(p, 'workhorse'));
+    times('gmlmy_tackle_limit', power(p, 'truck'));
+    times('rbThrowMaxPixels', power(p, 'bomb'));
+    times('gmlmy_throw_power', power(p, 'bomb') / 2);
+    times('gmlmy_kick_power', power(p, 'bigleg'));
+    times('gmlmy_kick_skill', power(p, 'automatic'));
+    p.ltbDodge = p.gmloffense ? power(p, 'ankles') : 0;
+    if (p.gmloffense && Math.random() < power(p, 'stiff')) p.gmlstiff_arm = num(p.gmlstiff_arm) + 1;
+    if (p.gmloffense && Math.random() < power(p, 'hurdler')) p.gmljumps = num(p.gmljumps) + 1;
+    if (clutch) say(p, 'clutch');
+  });
+  // Passing
+  mod('pass.misthrow', function (chance, ctx) {
+    var cut = power(ctx.qb, ctx.lob ? 'touch' : 'deadeye');
+    if (cut) return chance * (1 - cut);
+  });
+  mod('pass.flightPace', function (pace, ctx) { var v = power(ctx.qb, 'laser'); if (v) return pace + v; });
+  mod('pass.flightPaced', function (_, ctx) { if (power(ctx.qb, 'laser')) say(ctx.qb, 'laser'); });
+  mod('ratings.scrambleBurst', function (burst, ctx) {
+    var p = ctx.player, c = ctx.cont, v = power(p, 'escape');
+    if (!v || !c || !p.gmloffense || !Number.isFinite(p.x)) return;
+    say(p, 'escape');
+    if (burst && burst.factor >= 1 + v) return;
+    var way = num(c.gmldrivedir) === -1 ? -1 : 1, depth = clamp((num(c.gmlx_scrim) - p.x) * way, 0, 160);
+    return {factor: 1 + v, distance: 55 + depth, maxSteps: 38 + Math.ceil(depth / 2.5)};
+  });
+  // Receiving
+  mod('ratings.releaseBurst', function (scale, ctx) {
+    var p = ctx.player, c = ctx.cont, b = ctx.ball, v = power(p, 'burst');
+    if (!v || !p.gmloffense || !b || !c || b.gmlholder == p.id || (num(b.gmlstate) !== 2 && num(b.gmlstate) !== 3) ||
+        Math.abs(p.x - num(c.gmlx_scrim)) > 140) return;
+    return scale + v;
+  });
+  mod('catch.reach', function (reach, ctx) {
+    var p = ctx.player, v = p && p.gmloffense ? Math.max(power(p, 'spectacular'), power(p, 'softhands')) : 0;
+    if (v) return reach + v;
+  });
+  mod('catch.canSaveBobble', function (save, ctx) {
+    var p = ctx.player, b = ctx.ball, v = power(p, 'sticky');
+    if (save || !v || !p.gmloffense || !b) return;
+    var pass = b.rbRbc27TipSequence || b.gmlthrow_time || 0;
+    if (p.ltbStickyPass !== pass) { p.ltbStickyPass = pass; p.ltbSticky = Math.random() < v; }
+    if (p.ltbSticky) return true;
+  });
+  mod('catch.completed', function (_, ctx) {
+    var p = ctx.player;
+    if (!p || !p.ltb || !p.gmloffense) return;
+    if (ctx.savedBobble) say(p, 'sticky');
+    else if (ctx.extendedReach) say(p, p.ltb.spectacular ? 'spectacular' : 'softhands');
+  });
+  mod('catch.contest', function (odds, ctx) {
+    var p = ctx.player, pick = power(p, 'hawk'), knock = power(p, 'breaker');
+    if (pick || knock) return {pick: Math.min(.6, odds.pick * (1 + pick)), breakup: Math.min(.9, odds.breakup * (1 + knock))};
+  });
+  mod('catch.breakup', function (_, ctx) { if (power(ctx.player, 'breaker')) say(ctx.player, 'breaker'); });
+  // Running
+  mod('tackle.stiffArm', function (_, ctx) {
+    var p = ctx.player;
+    if (p && p.ltb) say(p, ctx.rated ? 'ankles' : 'stiff');
+  });
+  // Contact
+  mod('tackle.strength', function (strength, ctx) {
+    var p = ctx.attacker, t = ctx.target, b = ctx.ball, c = ctx.cont, add = 0;
+    if (!p || !p.ltb || !t || !b || !c || !!p.gmloffense === !!t.gmloffense) return;
+    var run = !!c.gmlrunning_play;
+    if (p.gmloffense) { if (b.gmlholder != p.id) add = power(p, 'pancake') + (run ? power(p, 'lead') : 0); }
+    else if (b.gmlholder == t.id) add = power(p, 'hitstick');
+    else add = power(p, 'shed') + (run ? 0 : power(p, 'bull'));
+    if (add) return strength * (1 + add);
+  });
+  mod('tackle.result', function (_, ctx) {
+    var p = ctx.player;
+    if (!p || !p.ltb) return;
+    if (ctx.tackled && !p.gmloffense) say(p, 'hitstick');
+    else if (ctx.blocked) say(p, p.gmloffense ? 'pancake' : 'shed');
+  });
+  mod('blocking.resistance', function (value, ctx) {
+    var p = ctx.player, me = live && live.c === ctx.cont && !live.p.gmldead ? live.p : null;
+    var add = power(p, 'brickwall');
+    if (me && p && me.gmloffense && p.gmloffense) add += power(me, 'captain') + (ctx.run ? 0 : power(me, 'pocket'));
+    if (add) return value * (1 + add);
+  });
+  // Kicking
+  mod('kick.sweep', function (scale, ctx) {
+    var p = ctx.kicker, v = power(p, 'ice') + (p && p.ltb && ctx.cont && closeLate(ctx.cont) ? power(p, 'clutch') * 3 : 0);
+    if (!v) return;
+    say(p, p.ltb.ice ? 'ice' : 'clutch');
+    return scale * (1 - v);
+  });
+})(typeof window !== 'undefined' ? window : null);
