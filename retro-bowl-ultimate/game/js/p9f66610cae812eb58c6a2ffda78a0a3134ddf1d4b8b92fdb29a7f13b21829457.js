@@ -768,7 +768,7 @@
     if (info.empty) {
       h += '<div class="rbh-slotname rbc-ui-dim" style="' + at(x, 90, 148) + ";font-size:" + gp(16) + '">EMPTY</div>' +
         (slotKind === "career"
-          ? '<div class="rbh-slottext rbc-ui-dim" style="' + at(x + 10, 116, 128) + '">START A NEW CAREER AS A HIGH SCHOOL PLAYER</div>' +
+          ? '<div class="rbh-slottext rbc-ui-dim" style="' + at(x + 10, 116, 128) + '">START IN HIGH SCHOOL, COLLEGE OR THE NFL</div>' +
             btn("NEW CAREER", "newcareer", 168, 8, 132, 24)
           : '<div class="rbh-slottext rbc-ui-dim" style="' + at(x + 10, 116, 128) + '">START A NEW DYNASTY OR IMPORT A SAVE</div>' +
             btn("NEW DYNASTY", "play", 168, 8, 132, 24)) + btn("IMPORT", "import", 198, 8, 132, 18);
