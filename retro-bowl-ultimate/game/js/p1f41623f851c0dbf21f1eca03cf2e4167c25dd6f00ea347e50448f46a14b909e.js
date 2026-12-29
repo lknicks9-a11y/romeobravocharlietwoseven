@@ -6,7 +6,7 @@
   if(!C||!UI||!R||root.RBC27Journey)return;
   const pages=new Map(), listeners=new Map(), held={}, stack=[];
   const destinations=[['hub','WEEK'],['football','FOOTBALL'],['player','PLAYER'],['league','LEAGUE'],['social','PHONE']];
-  let overlay, callbacks=[], view, preview, setup, notice='', timer, raf, last=0, busy=false, checkpoint;
+  let overlay, callbacks=[], view, preview, setup, notice='', timer, raf, last=0, busy=false, checkpoint, pending=null, savedAt, waitingSince=0;
   const top=()=>stack[stack.length-1];
   function context(){
     const temp=setup||preview, m=temp?temp.m:C.master();
@@ -43,13 +43,30 @@
     // roster of an exhibition, a practice, a different file or a live game.
     if(root.room_get_name?.(C.room())!=='rm_home')return;
     const file=root.global.gmlg_savename1;
+    // LTB: looking around changes nothing, so it does not need a save after every
+    // press. A real change is saved at the first quiet moment, and always when
+    // the game is closed or put away.
     clearTimeout(checkpoint);
-    checkpoint=setTimeout(()=>{
+    const changed=C.changes!==savedAt, since=root.performance?.now()||0;
+    if(changed&&!waitingSince)waitingSince=since;
+    const store=()=>{
+      checkpoint=pending=null;waitingSince=0;savedAt=C.changes;
       if(!C.fullAllowed()||root.global.gmlg_savename1!==file||root.room_get_name(C.room())!=='rm_home'||
         C.exhibition()||!C.playerSeason(x.m)||C.player(x.m)!==x.p||root.RBC27FranchiseMatch?.active())return;
       try{root.gml_Script_s_savegame(x.m,x.m);}catch(e){C.warn('menu checkpoint',e);}
-    },900);
+    };
+    const quiet=changed?1500:9000;
+    const wait=()=>{
+      const now=root.performance?.now()||0, busy=root.LTBSmooth&&!root.LTBSmooth.quiet(quiet), packing=root.LTBSpeed?.warming?.();
+      if((busy||packing)&&now-(waitingSince||since)<20000)checkpoint=setTimeout(wait,busy?500:120);
+      else store();
+    };
+    pending=store;
+    checkpoint=setTimeout(wait,quiet);
   }
+  function saveNow(){if(pending){clearTimeout(checkpoint);pending();}}
+  root.addEventListener?.('pagehide',()=>{if(waitingSince)saveNow();});
+  root.document?.addEventListener?.('visibilitychange',()=>{if(root.document.hidden)saveNow();});
   function spend(n){
     const x=context();
     if(!x||!Number.isInteger(n)||n<0)return false;
@@ -326,7 +343,7 @@
   R.week.listen('career.journey',{after:function(){
     if(!preview&&!setup&&C.fullAllowed()&&C.playerSeason(C.master()))context();
   }});
-  root.RBC27Journey={page:(id,fn)=>pages.set(id,fn),ids:()=>Array.from(pages.keys()),week:(id,fn)=>listeners.set(id,fn),rowLink,
+  root.RBC27Journey={saveNow:()=>{if(waitingSince)saveNow();},page:(id,fn)=>pages.set(id,fn),ids:()=>Array.from(pages.keys()),week:(id,fn)=>listeners.set(id,fn),rowLink,
     frame:top,creating:()=>!!setup?.creating,chooseSchool,cancelSetup,context,open,home,back,close,refresh:render,button,save,spend,toast,create,finishSetup,teleport,fixture,
     testPro:status=>{if(preview)preview.pro=status;},current:()=>top()?.id};
 })(typeof window!=='undefined'?window:globalThis);

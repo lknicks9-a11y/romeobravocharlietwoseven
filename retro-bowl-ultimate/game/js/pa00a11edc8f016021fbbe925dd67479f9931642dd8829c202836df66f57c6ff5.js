@@ -179,7 +179,7 @@
       }
       return out;
     }
-    var ros = typeof root.rb_dynasty_from_team === 'function' ? root.rb_dynasty_from_team(t) : null;
+    var ros = typeof root.rb_dynasty_from_team === 'function' ? (root.rb_dynasty_look || root.rb_dynasty_from_team)(t) : null;
     return (Array.isArray(ros) ? ros : []).filter(Boolean).map(function (p) {
       return {pos: p.pos, age: Number(p.age) || 18, stars: Number(p.stars) || 0, ref: String(p.id || ''),
         bars: (Number(p.rbSpeed) || 3) + (Number(p.rbStrength) || 3) + (Number(p.rbSkill) || 3) + (Number(p.rbStamina) || 3)};
@@ -709,7 +709,7 @@
       }
       return out;
     }
-    var ros = typeof root.rb_dynasty_from_team === 'function' ? root.rb_dynasty_from_team(t) : null;
+    var ros = typeof root.rb_dynasty_from_team === 'function' ? (root.rb_dynasty_look || root.rb_dynasty_from_team)(t) : null;
     (Array.isArray(ros) ? ros : []).forEach(function (p) {
       if (!p || !p.id) return;
       var st = p.stats || {}, att = Number(st.attempts) || 0, rush = Number(st.rush_attempts) || 0;

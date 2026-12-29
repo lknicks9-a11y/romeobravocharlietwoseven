@@ -696,8 +696,11 @@
       if (!on() || !world(m)) return;
       if (!state) return ensure(m);
       if (dynasty(m)) rememberCollegePlayers(m);
-      try { catchUp(m, ctx.week); }
-      catch (e) { console.error('[NFL league] Week failed', e); }
+      // LTB: in a career the NFL plays its week a moment later, when nothing is
+      // being pressed. It counts for itself how many weeks it is behind.
+      var go = function () { try { catchUp(m, ctx.week); } catch (e) { console.error('[NFL league] Week failed', e); } };
+      if (root.LTBSpeed && root.LTBSpeed.linked && root.LTBSpeed.career()) root.LTBSpeed.later('nfl week', go);
+      else go();
     }
   });
 

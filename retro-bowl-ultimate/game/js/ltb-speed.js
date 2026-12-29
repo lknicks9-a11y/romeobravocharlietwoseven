@@ -130,6 +130,32 @@
     root.LTBSpeed.encode = encode;
   }
 
+  // The first save after opening a career has every record to write. That is
+  // done a little at a time while nothing is pressed, so it never shows.
+  var LISTS = ['teamlist', 'fixturelist', 'schedule', 'roster', 'freeagentlist', 'draftlist', 'tradelist', 'hirelist', 'storelist', 'stafflist', 'hoflist', 'rbhistorylist', 'history', 'records', 'achievements', 'playoffs', 'list_news_dyn'];
+  var job = null, ready = new WeakSet();
+  function warmUp(m) {
+    if (!m || job || ready.has(m) || typeof encode !== 'function') return;
+    job = {m: m, list: 0, at: 0, from: root.performance.now()};
+    root.setTimeout(slice, 60);
+  }
+  function slice() {
+    var j = job, t = root.performance.now(), n = 0;
+    if (!j) return;
+    try {
+      if (root.LTBSmooth && !root.LTBSmooth.quiet(250)) return void root.setTimeout(slice, 120);
+      while (j.list < LISTS.length && root.performance.now() - t < 6) {
+        var l = j.m['gml' + LISTS[j.list]];
+        if (l === undefined || !root.ds_exists(l, 2) || j.at >= root.ds_list_size(l)) { j.list++; j.at = 0; continue; }
+        for (n = 0; n < 4 && j.at < root.ds_list_size(l); n++) { var id = root.ds_list_find_value(l, j.at++); if (root.ds_exists(id, 1)) root.ds_map_write(id); }
+      }
+    } catch (e) { stats.warm = 'stopped: ' + e; ready.add(j.m); job = null; return; }
+    if (j.list >= LISTS.length) { stats.warm = Math.round(root.performance.now() - j.from) + ' ms'; ready.add(j.m); job = null; return; }
+    root.setTimeout(slice, 20);
+  }
+  root.LTBSpeed.warm = warmUp;
+  root.LTBSpeed.warming = function () { return !!job; };
+
   // ---- 4. Two lookups ----------------------------------------------------------------------
   // The conference with a number, and the team with a number. A remembered
   // place is checked before it is used, and the game's own search is the backup.
@@ -168,6 +194,149 @@
     } catch (_) {}
     return team.apply(this, arguments);
   };
+
+  // Three more searches through all 900 games of a season, one of them made once
+  // for every school. The same games in the same order, looked at directly.
+  // Anything that is not plain numbers goes to the game's own version.
+  // The games are gathered once per step of the game; their scores are read fresh.
+  var gathered = null;
+  function games() {
+    var m = root.GetWithArray(root.YYASSET_REF(0x62)), keys = Object.keys(m), list, out = [], i, map;
+    if (keys.length !== 1 || !root.ds_exists(list = m[keys[0]].gmlschedule, 2)) return null;
+    if (gathered && gathered.list === list && gathered.m === m[keys[0]] && gathered.maps.length === root.ds_list_size(list)) return gathered;
+    for (i = 0; i < root.ds_list_size(list); i++) {
+      map = root._c7._E5(root.yyGetInt32(root.ds_list_find_value(list, i)));
+      if (!(map instanceof Map)) return null;
+      out.push(map);
+    }
+    if (!gathered) root.setTimeout(function () { gathered = null; }, 0);
+    return gathered = {m: m[keys[0]], list: list, maps: out};
+  }
+  // A whole number, also when the save keeps it as text ("202"). NaN for anything else.
+  function whole(v) { return typeof v === 'number' ? (Number.isInteger(v) ? v : NaN) : typeof v === 'string' && /^\d{1,9}$/.test(v) ? +v : NaN; }
+  var net = root.gml_Script_s_get_team_net_points, lastWeek = root.gml_Script_s_get_last_schedule_week, crowd = root.rb_crowd_get_fixture;
+  if (typeof net === 'function') root.gml_Script_s_get_team_net_points = function (inst, other, uid) {
+    try {
+      var id = whole(uid), g = id === id && games(), sum = 0;
+      if (g) {
+        for (var i = 0; i < g.maps.length; i++) {
+          var f = g.maps[i], a = whole(f.get('away_team')), h = whole(f.get('home_team')), as = whole(f.get('away_score')), hs = whole(f.get('home_score'));
+          if (a + h + as + hs !== a + h + as + hs) { sum = null; break; }
+          stats.direct = (stats.direct || 0) + 1;
+          if (as > -1) { if (a === id) sum += as - hs; else if (h === id) sum += hs - as; }
+        }
+        if (sum !== null) return sum;
+      }
+    } catch (_) {}
+    return net.apply(this, arguments);
+  };
+  if (typeof lastWeek === 'function') root.gml_Script_s_get_last_schedule_week = function () {
+    try {
+      var g = games(), top = 0;
+      if (g && g.maps.every(function (f) { var w = whole(f.get('week')); if (w > top) top = w; return w === w; })) return top;
+    } catch (_) {}
+    return lastWeek.apply(this, arguments);
+  };
+  if (typeof crowd === 'function') root.rb_crowd_get_fixture = function (inst, other, master, home, away) {
+    try {
+      var o = root.global, g = !o.gmlexhibition && !o.rbCollegeExhibition && master && master.gmlschedule && games();
+      if (g && g.m === master) {
+        var week = Number(master.gmlweek), a = Number(root.ds_map_find_value(away, 'uid')), h = Number(root.ds_map_find_value(home, 'uid'));
+        for (var i = 0; i < g.maps.length; i++) if (Number(g.maps[i].get('away_team')) === a && Number(g.maps[i].get('home_team')) === h && Number(g.maps[i].get('week')) === week) return root.ds_list_find_value(g.list, i);
+        return null;
+      }
+    } catch (_) {}
+    return crowd.apply(this, arguments);
+  };
+  root.LTBSpeed.own = {net: net, last: lastWeek, crowd: crowd};
+
+  // Turning the week saved twice in one step: once half way, after clearing old
+  // trade offers, and once at the end. The one at the end is enough.
+  // In a career that last save, and the one the hub makes as it opens, become one
+  // save that is prepared a little at a time and made as soon as it is ready:
+  // within a few seconds, and at once when you leave the page or the hub.
+  var week = root.gml_Script_s_do_next_week, offers = root.gml_Script_s_clear_trade_offers, turning = 0, soon = null, jobs2 = [];
+  function career() { var C = root.RBC27Career; try { return !!(C && C.fullAllowed() && C.inCareerSave()); } catch (_) { return false; } }
+  function place() { try { return root.room_get_name(root.RBC27Career.room()); } catch (_) { return ''; } }
+  function saveSoon(m) {
+    if (!m) return;
+    if (soon) { stats.skipped = (stats.skipped || 0) + 1; return; }
+    soon = {m: m, at: root.performance.now(), room: null};
+    ready.delete(m); warmUp(m);
+    root.setTimeout(watch, 120);
+  }
+  function saveNow() {
+    var s = soon;
+    soon = null;
+    if (s) { stats.late = (stats.late || 0) + 1; root.gml_Script_s_savegame(s.m, s.m); }
+  }
+  function run(all) {
+    while (jobs2.length) { var j = jobs2.shift(); try { j.go(); } catch (e) { console.warn('[LTB] ' + j.name, e); } if (!all) break; }
+  }
+  // An error left alone would end the game, so one here only drops the waiting job.
+  function watch() { try { check(); } catch (e) { console.warn('[LTB] waiting save', e); try { saveNow(); } catch (_) {} } }
+  function check() {
+    var now = root.performance.now(), r = place(), S = root.LTBSmooth, long = 0;
+    if (soon) {
+      if (r === 'rm_home' && !soon.room) soon.room = r;
+      long = now - soon.at;
+      if ((soon.room && r !== soon.room) || long > 9000) { run(true); saveNow(); }
+    } else if (jobs2.length) long = now - jobs2[0].at;
+    if (jobs2.length && (long > 6000 || (r === 'rm_home' && (!S || S.quiet(350))))) run(long > 6000);
+    else if (soon && !job && !jobs2.length && (!S || S.quiet(350))) saveNow();
+    if (soon || jobs2.length) root.setTimeout(watch, 90);
+  }
+  root.LTBSpeed.later = function (name, go) {
+    jobs2 = jobs2.filter(function (j) { return j.name !== name || (j.go(), false); });
+    jobs2.push({name: name, go: go, at: root.performance.now()});
+    if (!soon && jobs2.length === 1) root.setTimeout(watch, 200);
+  };
+  var settling = false;
+  root.LTBSpeed.career = career;
+  root.LTBSpeed.settle = function () {
+    if (settling) return;
+    settling = true;
+    try { run(true); saveNow(); if (root.RBC27Journey && root.RBC27Journey.saveNow) root.RBC27Journey.saveNow(); } finally { settling = false; }
+  };
+  // Anything that asks "is it safe to leave?" gets the waiting save made first.
+  var unsaved = store && store.unsavedWrites;
+  if (typeof unsaved === 'function') store.unsavedWrites = function () { root.LTBSpeed.settle(); return unsaved.apply(this, arguments); };
+  root.LTBSpeed.waiting = function () { return !!soon || jobs2.length > 0; };
+  function without(fn, self, args, instead) {
+    var save = root.gml_Script_s_savegame;
+    root.gml_Script_s_savegame = instead;
+    try { return fn.apply(self, args); } finally { root.gml_Script_s_savegame = save; }
+  }
+  // The hub opening. Called once everything is loaded.
+  root.LTBSpeed.hub = function () {
+    var o = (root.JSON_game && root.JSON_game.GMObjects || []).find(function (v) { return v && v.pName === 'obj_home'; }), was = o && o.CreateEvent;
+    if (typeof was !== 'function') return false;
+    o.CreateEvent = function (inst) { return soon && career() ? without(was, this, arguments, function (i) { stats.skipped = (stats.skipped || 0) + 1; }) : was.apply(this, arguments); };
+    // Any other save covers the one that was waiting.
+    var save = root.gml_Script_s_savegame;
+    root.gml_Script_s_savegame = function () {
+      var name = root.global.gmlg_savename1, rev = store.revision(name), result = save.apply(this, arguments);
+      if (soon && !jobs2.length && store.revision(name) !== rev) soon = null;
+      return result;
+    };
+    return true;
+  };
+  root.addEventListener('pagehide', function () { root.LTBSpeed.settle(); });
+  root.document.addEventListener('visibilitychange', function () { if (root.document.hidden) root.LTBSpeed.settle(); });
+
+  if (typeof week === 'function' && typeof offers === 'function') {
+    root.gml_Script_s_do_next_week = function () {
+      if (soon || jobs2.length) { run(true); saveNow(); } // never two weeks behind
+      turning++;
+      try { return career() && root.LTBSpeed.linked ? without(week, this, arguments, function (inst) { saveSoon(root.RBC27Career.master()); }) : week.apply(this, arguments); } finally { turning--; }
+    };
+    root.gml_Script_s_clear_trade_offers = function () {
+      var save = root.gml_Script_s_savegame;
+      if (!turning) return offers.apply(this, arguments);
+      root.gml_Script_s_savegame = function () { stats.skipped = (stats.skipped || 0) + 1; };
+      try { return offers.apply(this, arguments); } finally { root.gml_Script_s_savegame = save; }
+    };
+  }
 
   // ---- 3. Compression in the background --------------------------------------------------
   var Native = root.CompressionStream, jobs = {}, next = 1, worker = null;

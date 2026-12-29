@@ -62,6 +62,7 @@
   }
   function step() {
     if (waiting.size) flush();
+    if (root.LTBSmooth) root.LTBSmooth.frame();
     var need = false, now = root.performance.now();
     try { need = base() && !covered(); } catch (_) {}
     if (!need) return hide();
@@ -80,14 +81,52 @@
   }
   // The engine asks for every frame through requestAnimFrame, so a wrapped
   // callback runs after the game has drawn and before the browser paints.
-  var native = root.requestAnimFrame;
+  //
+  // Behind a career page or the main menu the game kept drawing its own hidden
+  // screen, sixty times a second. It now does that six to ten times a second:
+  // it still runs, so nothing that waits for it is held up, but the page in
+  // front gets the time. A change of room draws normally for a moment.
+  var native = root.requestAnimFrame, EVERY = 8, turn = 0, place = null, moved = 0, rested = 0;
+  function hidden() {
+    if (root._mM !== true || typeof root.draw_enable_drawevent !== 'function' || !root.global) return false;
+    var r = C.room(), now = root.performance.now();
+    if (r !== place) { place = r; moved = now; }
+    if (now - moved < 700) return false;
+    if (cover && !solid(cover)) cover = null;
+    if (cover) return true;
+    if (now - looked < 160) return false;
+    looked = now;
+    if (root.room_get_name(r) === 'rm_match') return false; // a page over a live game is there for a moment only
+    var list = doc.querySelectorAll('.rbc-ui-screen,#rbc-home');
+    for (var i = 0; i < list.length; i++) if (solid(list[i])) { cover = list[i]; return true; }
+    return false;
+  }
+  // A page that fills the window and cannot be seen through.
+  var cover = null, looked = 0, fills = new WeakMap();
+  function solid(n) {
+    if (!n.isConnected || !n.offsetWidth || n.style.visibility === 'hidden' || n.offsetWidth < root.innerWidth - 2 || n.offsetHeight < root.innerHeight - 2) return false;
+    if (!fills.has(n)) { var c = root.getComputedStyle(n), m = /^rgba?\(([^)]+)\)/.exec(c.backgroundColor); fills.set(n, !!m && (m[1].split(',').length < 4 || +m[1].split(',')[3] === 1) && +c.opacity === 1); }
+    return fills.get(n);
+  }
+
+  // Covered, the picture does not have to be put on the screen either.
+  var picture = null, away = false;
+  function curtain(on) {
+    if (on === away) return;
+    if (!picture || !picture.isConnected) picture = doc.getElementById('canvas');
+    if (picture) { picture.style.visibility = on ? 'hidden' : ''; away = on; }
+  }
   if (typeof native === 'function') root.requestAnimFrame = function (fn) {
     return native.call(root, function (t) {
-      try { fn(t); } finally { step(); }
+      var rest = false, over = false;
+      try { over = hidden(); rest = over && ++turn % EVERY !== 0; } catch (_) {}
+      curtain(over);
+      if (rest) { rested++; root.draw_enable_drawevent(false); }
+      try { fn(t); } finally { if (rest) root.draw_enable_drawevent(true); step(); }
     });
   };
   // And once per screen refresh, for pages that close between two game frames.
-  (function loop() { step(); root.requestAnimationFrame(loop); })();
+  (function loop() { if (away) try { curtain(hidden()); } catch (_) { curtain(false); } step(); root.requestAnimationFrame(loop); })();
 
   // ---- Text that fits --------------------------------------------------------------
   function fitting() {
@@ -161,5 +200,6 @@
       el.style.fontSize = UI.gp(Math.max(4.6, size).toFixed(2));
     });
   }
-  root.LTBScreen = {fit: fit, step: step, log: log, base: base, covered: covered};
+  if (root.LTBSpeed && root.LTBSpeed.hub) root.LTBSpeed.linked = root.LTBSpeed.hub();
+  root.LTBScreen = {rested: function () { return rested; }, fit: fit, step: step, log: log, base: base, covered: covered};
 })(typeof window !== 'undefined' ? window : globalThis);

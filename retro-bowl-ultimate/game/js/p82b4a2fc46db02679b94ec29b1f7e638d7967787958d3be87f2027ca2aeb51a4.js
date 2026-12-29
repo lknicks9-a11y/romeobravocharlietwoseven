@@ -104,6 +104,7 @@
   function install(overlay){
     const style=document.createElement('style');
     style.textContent=
+      '#rbc-journey,#rbc-journey *{touch-action:none}'+ // LTB: nothing scrolls here, so a sliding finger is still a press
       '#rbc-journey{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);touch-action:manipulation}'+
       '#rbc-journey .j-label{pointer-events:none;white-space:nowrap;overflow:hidden}'+
       '#rbc-journey .j-go{justify-content:flex-start;padding-left:calc(var(--rbc-gp)*12);font-size:calc(var(--rbc-gp)*12)}'+

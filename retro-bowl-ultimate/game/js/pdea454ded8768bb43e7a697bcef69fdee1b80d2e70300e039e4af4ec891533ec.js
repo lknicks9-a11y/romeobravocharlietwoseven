@@ -398,7 +398,7 @@
   }
   // keep (optional) picks the players to count, e.g. only those who return.
   function strength(t, keep) {
-    var r = typeof root.rb_dynasty_from_team === 'function' ? root.rb_dynasty_from_team(t) : null;
+    var r = typeof root.rb_dynasty_from_team === 'function' ? (root.rb_dynasty_look || root.rb_dynasty_from_team)(t) : null;
     if (Array.isArray(r) && r.length && typeof root.rb_dynasty_strength === 'function') {
       if (keep) r = r.filter(keep);
       return root.rb_dynasty_strength(r, 'offense') + root.rb_dynasty_strength(r, 'defense');

@@ -210,7 +210,7 @@
         }
         continue;
       }
-      var roster = typeof root.rb_dynasty_from_team === 'function' ? root.rb_dynasty_from_team(t) : null;
+      var roster = typeof root.rb_dynasty_from_team === 'function' ? (root.rb_dynasty_look || root.rb_dynasty_from_team)(t) : null;
       (Array.isArray(roster) ? roster : []).forEach(function (p) {
         if (p && p.stats && Number(p.stats.games) > 0) players.push({n: String(p.name || '?'), uid: uid, pos: String(p.pos || ''), s: p.stats, age: num(p.age, 20),
           fr: num(p.age, 20) <= 18}); // first-year players are 18 (opening rosters all say joined = year 1)

@@ -41,11 +41,14 @@
   // RBC27 performance: bundled TXT/CSV lookups are immutable for this page.
   // Save/editor overrides are still checked first by the GameMaker file layer.
   var bundledText = new Map(), bundledStatus = new Map();
+  // LTB: this only knew the files at the very top of a website. Here the game
+  // is in a folder, so nothing was ever kept, and the game stopped to download
+  // the same lists again dozens of times a week.
   function bundledKey(url) {
     try {
-      var parsed = new URL(url, root.document.baseURI);
-      if (parsed.origin !== root.location.origin ||
-          !/^\/html5game\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:txt|csv)$/i.test(parsed.pathname)) return null;
+      var parsed = new URL(url, root.document.baseURI), home = new URL("html5game/", root.document.baseURI).pathname;
+      if (parsed.origin !== root.location.origin || parsed.pathname.indexOf(home) !== 0 ||
+          !/^(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:txt|csv)$/i.test(parsed.pathname.slice(home.length))) return null;
       return parsed.pathname;
     } catch (_) { return null; }
   }
@@ -54,17 +57,19 @@
     if (bundledText.has(key)) bundledText.delete(key);
     bundledText.set(key, body);
     bundledStatus.set(key, 200);
-    while (bundledText.size > 40) bundledText.delete(bundledText.keys().next().value);
+    while (bundledText.size > 90) bundledText.delete(bundledText.keys().next().value);
   }
   // Fetch concurrently with game initialization so admissions does not have to
   // synchronously download the same name tables hundreds of times.
   if (typeof root.fetch === "function") {
     ["Names_F0.txt", "Names_F1.txt", "Names_L.txt",
-     "LanguageUS_CO.txt", "EpilogueValues_CO.txt"].forEach(function (name) {
+     "LanguageUS_CO.txt", "EpilogueValues_CO.txt",
+     "LanguageUS.txt", "LanguageUS_QB.txt", "Charities.txt", "Cities_CO.txt", "Colleges.txt", "Hobbies_CO.txt",
+     "MajorMinor_CO.txt", "ProTeams_CO.txt", "Traits_CO.txt", "Shopping.txt", "v2/uniforms_default_CO.txt"].forEach(function (name) {
       var url = "html5game/" + name;
       root.fetch(url, { cache: "force-cache" })
         .then(function (response) { return response.ok ? response.text() : null; })
-        .then(function (body) { if (body !== null) keepText(url, body); })
+        .then(function (body) { if (body !== null) keepText(bundledKey(url), body); })
         .catch(function () { /* Synchronous original path remains available. */ });
     });
   }

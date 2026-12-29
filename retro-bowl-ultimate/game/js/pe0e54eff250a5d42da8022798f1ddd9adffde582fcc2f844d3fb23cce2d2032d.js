@@ -939,6 +939,52 @@
       return a;
     }catch(e){return null;}
   };
+  // LTB: the same roster for anyone who only looks at it. Opening one means
+  // taking its text apart, and a single week did that four thousand times for
+  // 460 schools. Within one step of the game an opened roster is shared, and
+  // what is worked out from it is remembered for as long as its text is the same.
+  var opened=new Map(),worked=new Map(),closing=false;
+  root.rb_dynasty_look=function(team){
+    if(!team||!ds_exists(team,1))return null;
+    var text=ds_map_find_value(team,'rb_dynasty_roster'),was=opened.get(team);
+    if(was&&was.text===text)return was.roster;
+    var roster=rb_dynasty_from_team(team);
+    // Opening it can correct its stars, so read the text again.
+    opened.set(team,{text:ds_map_find_value(team,'rb_dynasty_roster'),roster:roster});
+    if(!closing){closing=true;root.setTimeout(function(){closing=false;opened.clear();},0);}
+    return roster;
+  };
+  function fromRoster(team,name,work){
+    var text=ds_map_find_value(team,'rb_dynasty_roster'),was=worked.get(team);
+    if(was&&was.text===text&&name in was)return was[name];
+    var roster=root.rb_dynasty_look(team);
+    if(!roster)return null;
+    text=ds_map_find_value(team,'rb_dynasty_roster');
+    if(!was||was.text!==text)worked.set(team,was={text:text});
+    return was[name]=work(roster);
+  }
+  function gemList(roster){
+    return roster.map(function (p) {
+      var out = p.rb_reserve || p.backup || p.benched || p.rb_benched || p.redshirt || Number(p.injuredWeeks) > 0;
+      return {role:p.pos,gem:p.rb_recruit_gem,status:out?'out':'active'};
+    });
+  }
+  // A roster that was just written is still open: note its ratings now. Only when
+  // opening it again would not correct anything.
+  var writeRoster=root.rb_dynasty_save_roster;
+  root.rb_dynasty_save_roster=function(team,roster){
+    var result=writeRoster.apply(this,arguments);
+    try{
+      var sound=Array.isArray(roster)&&roster.length&&roster.length<=CAP&&roster.every(function(p){
+        if(!p)return false;
+        var actual=starsFromFour(p,['rbSpeed','rbStrength','rbSkill','rbStamina']),potential=potentialFromSkills(p);
+        return (actual==null||Number(p.stars)===actual)&&(potential==null||Number(p.potential)===potential);
+      });
+      if(sound)worked.set(team,{text:ds_map_find_value(team,'rb_dynasty_roster'),gems:gemList(roster),
+        offense:root.rb_dynasty_strength(roster,'offense'),defense:root.rb_dynasty_strength(roster,'defense')});
+    }catch(_){}
+    return result;
+  };
   // The NFL locks its draft class before college advances its rosters.
   // Remove only the underclassmen who actually made that committed board.
   root.RBC27CollegeEligibility.releaseCpuEntrants=function(master,prospects){
@@ -982,11 +1028,7 @@
         depth.push({role:ds_map_find_value(p,'rb_depth_pos'), gem:ds_map_find_value(p,'rb_recruit_gem'), status:'active'});
       }
     } else {
-      var roster = rb_dynasty_from_team(team) || [];
-      depth = roster.map(function (p) {
-        var out = p.rb_reserve || p.backup || p.benched || p.rb_benched || p.redshirt || Number(p.injuredWeeks) > 0;
-        return {role:p.pos,gem:p.rb_recruit_gem,status:out?'out':'active'};
-      });
+      depth = fromRoster(team, 'gems', gemList) || [];
     }
     return depth;
   }
@@ -1188,10 +1230,13 @@
         var rating=rb_team_native_unit_rating(inst,other,master.gmlroster,side);
         if(rating!=null){ds_map_set(team,side,rating);return rating;}
       }
-      var roster=rb_dynasty_from_team(team);
-      if(!roster)roster=rb_dynasty_generate_roster(master,team,
-        Number(master.gmlyear)||1);
-      var rating=rb_dynasty_strength(roster,side);
+      var rating=fromRoster(team,side,function(roster){return rb_dynasty_strength(roster,side);});
+      if(rating==null){
+        var roster=rb_dynasty_from_team(team);
+        if(!roster)roster=rb_dynasty_generate_roster(master,team,
+          Number(master.gmlyear)||1);
+        rating=rb_dynasty_strength(roster,side);
+      }
       if(rating!=null){ds_map_set(team,side,rating);return rating;}
       return previous.apply(this,arguments);
     };

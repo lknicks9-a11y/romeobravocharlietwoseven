@@ -491,6 +491,7 @@
     var p = qb(m);
     if (!p || !obj) return false;
     var raw = JSON.stringify(obj);
+    if (get(p, STATE_KEY) !== raw) root.RBC27Career.changes = (root.RBC27Career.changes || 0) + 1; // LTB: something to save
     set(p, STATE_KEY, raw);
     stateCache = {map: p, raw: raw, obj: obj};
     return true;
