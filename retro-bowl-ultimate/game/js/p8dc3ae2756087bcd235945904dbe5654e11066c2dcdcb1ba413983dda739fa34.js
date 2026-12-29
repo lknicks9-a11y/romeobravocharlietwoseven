@@ -108,6 +108,21 @@
       C.set(p,'xp_gain',0);
     }
   }
+  // LTB: your own player grows with skill points and badges. Bank the base
+  // game's level the same way, so its old four-button upgrade page stays shut.
+  function ownLevel(m, p) {
+    var level = whole(C.get(p,'xp_level')) || 1;
+    var xp = root.round(Number(C.get(p,'xp')) + Number(C.get(p,'xp_gain'))) || 0;
+    while (xp >= level * 100) {
+      xp = 1 + Math.max(1, xp - level * 100);
+      level++;
+      C.set(p,'attitude',Math.min(100,whole(C.get(p,'attitude')) + 10));
+    }
+    C.set(p,'xp',xp);
+    C.set(p,'xp_level',level);
+    C.set(p,'xp_gain',0);
+    C.set(p,'skill_points',0);
+  }
   if (typeof root.gml_Script_btn_click_XP_Continue === 'function') {
     RBC27.hook('btn_click_XP_Continue','career/career-development',function (native) {
       return function () {
@@ -115,6 +130,7 @@
         if (m?.gmlstage === 7 && C.signedPlayer(m)) {
           var athlete = C.player(m);
           if (C.exists(athlete)) {
+            if (root.LTB) ownLevel(m,athlete);
             teamLevels(m,m.gmlroster,athlete,false);
             teamLevels(m,m.gmlstafflist,athlete,true);
           }

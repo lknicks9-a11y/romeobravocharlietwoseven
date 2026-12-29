@@ -55,10 +55,23 @@
     const uid=x.m.gmlmyteam_id;
     return {uid,name:(!x.preview&&C.get(x.m.gmlmyteam,'name'))||root.RBC27TeamMenus?.nameFor?.(uid)||'TEST COLLEGE'};
   }
+  function postseason(x){
+    let played=false;
+    try{
+      for(let w=17;w<=Number(x.m.gmlweek);w++){
+        const f=root.gml_Script_s_get_human_fixture_by_week?.(x.m,x.m,w);
+        if(C.exists(f)&&Number(C.get(f,'home_score'))>=0)played=true;
+      }
+      if(!played&&Number(x.m.gmlweek)<18&&Number(C.get(x.m.gmlmyteam,'wins'))>=6)return 'BOWL SEASON';
+    }catch(_){}
+    return 'SEASON OVER';
+  }
   function matchup(x,week){
     if(week==null&&!x.setup&&!x.pro&&Number(x.m.gmlweek)===0)return {uid:null,name:'TRAINING CAMP'};
     if(week==null)week=Math.max(1,x.m.gmlweek);
     const bye={uid:null,name:'BYE WEEK'};
+    // LTB: with the schedule played out there is no bye, just a bowl to wait for or a season that is over.
+    if(!x.pro&&!x.setup&&!x.preview&&week>=(Number(x.m.gmlfirst_week_postseason)||15))bye.name=postseason(x);
     if(x.pro){
       const uid=x.pro.opponent;
       if(x.pro.club<0||x.pro.finished)return {uid:null,name:x.pro.finished?'OFFSEASON':'FREE AGENCY'};

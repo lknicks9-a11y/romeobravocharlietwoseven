@@ -15,8 +15,19 @@
   // The rest of an older player's edge is a slightly higher base rating.
   var High = node ? require('./ltb-high.js') : root.LTBHigh;
   var KIT = {hs: High.KIT, college: [[70, 1, 2], [90, 2, 3], [110, 3, 4], [130, 4, 5]], nfl: [[150, 6, 6]]};
-  // Overall before skill points, by recruit stars: a true freshman at a college, a rookie in the NFL.
-  var RATED = {college: [0, 50, 56, 62, 68, 73], nfl: [0, 57, 61, 66, 71, 76]}, YEARLY = 3.5;
+  // Overall before skill points, by recruit stars, for a true freshman at a college.
+  var RATED = {college: [0, 50, 56, 62, 68, 73]}, YEARLY = 3.5;
+  // An NFL start picks its draft round. [name, overall before skill points, talent in stars].
+  // Follows Madden 27's rookies: first rounders 71 to 82, a second rounder 69 to 75,
+  // a third 73, a fourth 69, a seventh 67, undrafted 64 (skill points add about four).
+  var ROUNDS = [null, ['ROUND 1', 75, 5], ['ROUND 2', 71, 4], ['ROUND 3', 69, 4], ['ROUND 4', 67, 3], ['ROUND 5', 65, 3], ['ROUND 6', 64, 3], ['ROUND 7', 62, 2], ['UNDRAFTED', 59, 2]];
+  var OLD_STARS = [0, 8, 7, 4, 2, 1]; // a player made with the old star rating
+  function pickRound(s, n) { setRound(s, n); sync(s); }
+  function round(s) { return Math.max(1, Math.min(8, Math.round(Number(s.round)) || OLD_STARS[Math.max(1, Math.min(5, Number(s.stars) || 5))])); }
+  function setRound(s, n) {
+    s.round = Math.max(1, Math.min(8, n));
+    s.stars = s.initialStars = ROUNDS[s.round][2];
+  }
   function mode(s) { return KIT[s.start] ? s.start : 'hs'; }
   function kit(s) { var list = KIT[mode(s)]; return list[Math.max(0, Math.min(list.length - 1, Number(s.year) || 0))]; }
   // The class year the player is in: freshman 0 to senior 3.
@@ -28,9 +39,9 @@
     b.level = m;
     if (m === 'hs') { s.ability = Math.max(1, stars - High.BEHIND[y]); b.drop = 0; return; }
     s.ability = stars;
-    b.drop = 33 + 10 * stars - RATED[m][stars] - (m === 'college' ? YEARLY * y : 0);
+    b.drop = 33 + 10 * stars - (m === 'nfl' ? ROUNDS[round(s)][1] : RATED.college[stars] + YEARLY * y);
   }
-  var Start = {RATED: RATED, CLASS: CLASS, sync: sync, KIT: KIT, mode: mode, kit: kit, years: years};
+  var Start = {RATED: RATED, ROUNDS: ROUNDS, round: round, setRound: setRound, pickRound: pickRound, CLASS: CLASS, sync: sync, KIT: KIT, mode: mode, kit: kit, years: years};
   if (node) { module.exports = Start; return; }
 
   var LTB = root.LTB, H = root.RBC27Journey, C = root.RBC27Career, UI = root.RBC27UI, R = root.RBC27, S = root.RBC27CareerSenior;
@@ -56,6 +67,8 @@
     if (st) LTB.setStyle(s, st.id, true);
   }
   function setMode(s, m) {
+    if (m === 'nfl' && mode(s) !== 'nfl') { s.wasStars = s.stars || 3; s.start = m; setRound(s, s.round || 1); }
+    else if (m !== 'nfl' && mode(s) === 'nfl') s.stars = s.initialStars = s.wasStars || 3;
     s.start = m;
     if (m !== 'nfl' && s.year == null) s.year = 0;
     apply(s);
@@ -109,7 +122,7 @@
   var CARDS = [
     ['hs', 'HIGH SCHOOL', 'Freshman to senior year, then Signing Day', 'Work up from JV to varsity', 'star'],
     ['college', 'COLLEGE', 'Pick any school and your class year', 'Fight for the depth chart', 'cup'],
-    ['nfl', 'NFL', 'Go straight to draft night', 'Pick your team or let the draft decide', 'helmet']];
+    ['nfl', 'NFL', 'Go straight to draft night', 'Pick your draft round and your team', 'helmet']];
   H.page('startStage', function (x) {
     var s = x.s, out = text('WHERE DOES YOUR STORY START?', 10, 36, 460, 20, 11, gold, 'center');
     CARDS.forEach(function (c, i) {
@@ -117,7 +130,7 @@
       out += H.button(ui.cell((c[4] === 'helmet' ? ui.keyed('helmet', 53, 12, 44) : ui.sprite(c[4], 53, 12, 44)) + text(c[1], 6, 64, 138, 20, 12, on ? gold : '#fff', 'center') +
         text(c[2], 8, 88, 134, 26, 8, '#fff', 'center') + text(c[3], 8, 118, 134, 24, 7, muted, 'center') +
         text((k === top ? k[0] : k[0] + ' TO ' + top[0]) + ' SKILL POINTS', 6, 146, 138, 14, 8, green, 'center')),
-      l, 62, 150, 166, function () { setMode(s, c[0]); if (c[0] === 'hs') s.picked = 1; H.open(c[0] === 'hs' ? 'startHigh' : 'builder'); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': c[1]});
+      l, 62, 150, 166, function () { setMode(s, c[0]); if (c[0] === 'hs') s.picked = 1; H.open({hs: 'startHigh', nfl: 'startRound'}[c[0]] || 'builder'); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': c[1]});
     });
     return {title: 'NEW CAREER', extra: out, back: H.cancelSetup, footer: H.button('CANCEL', 51, 237, 78, 29, H.cancelSetup, 'j-flat')};
   });
@@ -133,12 +146,24 @@
       box(242, 172, 228, 58, INK) + text(name ? name.toUpperCase() : 'NO SCHOOL YET', 250, 176, 212, 16, 9, name ? '#fff' : muted, 'center') + H.button(name ? 'CHANGE SCHOOL' : 'PICK YOUR SCHOOL', 256, 196, 200, 29, function () { H.chooseSchool(); }, name ? 'j-tab' : 'j-primary');
     return {title: 'HIGH SCHOOL', extra: out, back: function () { H.home('startStage'); }, footer: H.button('NEXT: YOUR PLAYER', 290, 237, 180, 29, function () { H.open('builder'); }, 'j-primary')};
   });
+  var STORY = ['', 'A starter from day one.', 'Expected to play right away.', 'A role now, the job soon.', 'Depth with upside.', 'Special teams first.', 'Fighting for a roster spot.', 'One of the last names called.', 'Nobody called. Prove them wrong.'];
+  H.page('startRound', function (x) {
+    var s = x.s, now = round(s), out = text('WHERE DO YOU GET DRAFTED?', 10, 34, 460, 17, 10, gold, 'center');
+    for (var i = 1; i <= 8; i++) (function (n) {
+      var on = n === now, as = JSON.parse(JSON.stringify(s)); // this player, drafted there
+      pickRound(as, n);
+      out += H.button(ui.cell(text(ROUNDS[n][0], 4, 5, 105, 14, 9, on ? gold : '#fff', 'center') + text(root.RBC27CareerBuilder.grade(as) + ' OVR', 4, 21, 105, 18, 12, green, 'center') +
+        text(n > 7 ? 'FREE AGENT' : 'PICKS ' + (n * 32 - 31) + '-' + n * 32, 4, 40, 105, 11, 7, muted, 'center') + ui.para(STORY[n], 6, 54, 101, 3, 7, '#fff', 10)),
+      10 + 116 * ((n - 1) % 4), 54 + 89 * Math.floor((n - 1) / 4), 113, 86, function () { pickRound(s, n); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': ROUNDS[n][0]});
+    })(i);
+    return {title: 'NFL DRAFT', extra: out, back: function () { H.home('startStage'); }, footer: text(kit(s)[0] + ' skill points go on top', 128, 237, 156, 29, 7, muted, 'center') + H.button('NEXT: YOUR PLAYER', 290, 237, 180, 29, function () { H.open('builder'); }, 'j-primary')};
+  });
   H.page('startPlace', function (x) {
     var s = x.s, pro = mode(s) === 'nfl', c = fresh(x), o = c && c.offer, club = pro && s.club >= 0 ? root.RBC27Franchise.club(s.club) : null, out = '';
     if (pro) {
       out += box(10, 34, 226, 197, INK) + text('YOUR NFL TEAM', 18, 38, 210, 16, 9, gold, 'center') + (club ? ui.logo(s.club, 78, 60, 90, true) : ui.keyed('helmet', 88, 68, 70)) +
         text(club ? club.city + ' ' + club.mascot : 'THE DRAFT DECIDES', 14, 156, 218, 16, 9, '#fff', 'center') +
-        text(club ? 'They trade up to get you.' : 'Your rating sets your pick.', 14, 172, 218, 12, 7, muted, 'center') +
+        text(round(s) > 7 ? club ? 'They sign you after the draft.' : 'You pick from the offers you get.' : club ? 'They take you in round ' + round(s) + '.' : 'Someone takes you in round ' + round(s) + '.', 14, 172, 218, 12, 7, muted, 'center') +
         H.button('PICK A TEAM', 18, 194, 106, 31, function () { pickClub(x); }, club ? 'j-selected' : 'j-tab') +
         H.button('LET DRAFT DECIDE', 128, 194, 100, 31, function () { s.club = -1; }, club ? 'j-tab' : 'j-selected');
       out += box(244, 34, 226, 197, INK) + text('COLLEGE YOU PLAYED FOR', 252, 38, 210, 16, 9, gold, 'center') + (c ? ui.logo(c.uid, 312, 60, 90) : text('PICK A SCHOOL', 252, 96, 210, 20, 9, muted, 'center')) +
@@ -163,7 +188,8 @@
     var m = mode(s);
     if (m === 'hs') return s.school ? ['FR', 'SO', 'JR', 'SR'][years(s)] + ' ' + s.school.name : 'HIGH SCHOOL';
     if (m === 'college') return s.college ? s.college.name : 'PICK SCHOOL';
-    return s.club >= 0 ? root.RBC27Franchise.club(s.club).mascot : s.college ? 'NFL DRAFT' : 'NFL TEAM';
+    // Say what is still missing: START waits for the college.
+    return !s.college ? 'PICK COLLEGE' : s.club >= 0 ? root.RBC27Franchise.club(s.club).mascot : 'NFL DRAFT';
   };
   Start.choose = function (s) { H.open(mode(s) === 'hs' ? 'startHigh' : 'startPlace'); };
 
@@ -174,7 +200,7 @@
     if (h.college.nil) o.nil = h.college.nil;
     h.school = h.school || {name: 'Hometown High'};
     h.journey = h.journey || {};
-    h.journey.start = {mode: mode(h), year: y, club: h.club >= 0 ? h.club : -1, pending: mode(h) === 'nfl', bonus: h.college.bonus || 0};
+    h.journey.start = {mode: mode(h), year: y, club: h.club >= 0 ? h.club : -1, round: mode(h) === 'nfl' ? round(h) : 0, pending: mode(h) === 'nfl', bonus: h.college.bonus || 0};
     h.commit = c.uid; h.nil = o.nil; h.offer = o; h.grade = 4 + 2 * (h.stars || 3); h.record = '';
     h.initialStars = h.stars; h.week = 0;
     h.stage = 'commit'; h.pressed = false;
@@ -232,6 +258,15 @@
     root.RBC27CareerBuilder.sync(s, m, p);
   });
 
+  // The round Draft Prep shows, give or take one: teams reach, and players slide.
+  Start.projected = function (m) {
+    var x = H.context();
+    if (!x || x.preview || x.setup || x.m !== m || x.pro || x.j.start && x.j.start.pending || !H.scouting) return 0;
+    try {
+      var said = /(\d)/.exec(H.scouting(x).round), luck = Math.random();
+      return Math.max(1, Math.min(8, (said ? Number(said[1]) : 8) + (luck < .2 ? -1 : luck > .8 ? 1 : 0)));
+    } catch (e) { C.warn('projection', e); return 0; }
+  };
   // The NFL start: straight from the new save to draft night.
   var busy = false;
   function enterDraft(x) {
@@ -241,6 +276,7 @@
     Promise.resolve(L.ensure()).then(function () {
       if (C.master() !== m || !C.playerSeason(m)) return;
       if (!L.careerDraft(m, C.player(m))) throw Error('NFL league unavailable');
+      if (st.round) L.careerSlot(m, st.round, st.club);
       if (st.club >= 0) L.careerPlace(m, st.club);
       var now = H.context();
       now.j.declaring = false; now.j.filed = true; now.j.start.pending = false;
@@ -260,10 +296,13 @@
   });
   var hub = H.returnToHub;
   H.returnToHub = function () {
+    // The base game asks ten times a second. Only act on arriving: redrawing
+    // the page each time swapped buttons out from under a click.
+    if (H.current()) return;
     hub();
     if (H.current() !== 'hub') return;
     var x = H.context();
-    if (x && !x.setup && !x.preview) try { LTB.sync(x); H.refresh(); } catch (e) { C.warn('season start', e); }
+    if (x && !x.setup && !x.preview) try { if (LTB.league) LTB.league.poll(x.m); if (LTB.stats && LTB.stats.warm) LTB.stats.warm(); LTB.sync(x); H.refresh(); } catch (e) { C.warn('season start', e); }
     if (x && x.j.start && x.j.start.pending && !x.pro) H.home('startDraft');
   };
 })(typeof window !== 'undefined' ? window : globalThis);

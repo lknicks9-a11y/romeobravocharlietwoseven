@@ -55,7 +55,7 @@
   function reservedForPlayer(slot) {
     if (root.RBC27Career?.unlocked?.()) return false;
     if (slot >= CAREER_FIRST) return true;
-    var info = summarize(read(slot));
+    var info = summary(slot);
     return info ? !!info.career : !!root.RBC27Career?.hsSaved?.(fileFor(slot));
   }
   function coachSlot(preferred, legacy, retiredSlots) {
@@ -65,7 +65,7 @@
     // A retired Franchise cannot be continued. Prefer an existing coach
     // save before falling back to an empty slot.
     for (var slot = 1; slot < CAREER_FIRST; slot++) {
-      var info = usable(slot) && summarize(read(slot));
+      var info = usable(slot) && summary(slot);
       if (info && !info.career) return slot;
     }
     for (var slot = 1; slot < CAREER_FIRST; slot++) {
@@ -113,9 +113,40 @@
   }
 
   // ---- reading a slot without loading it
+  // LTB: a save can be 20 MB. Note where each line's value starts in one quick
+  // pass, instead of searching the whole text again for every key.
+  var indexed = null;
+  function iniIndex(text) {
+    if (indexed && indexed.text === text) return indexed.at;
+    var map = new Map(), at = 0, n = text.length;
+    while (at < n) {
+      var end = text.indexOf('\n', at);
+      if (end < 0) end = n;
+      var head = text.slice(at, Math.min(end, at + 120)), eq = head.indexOf('=');
+      if (eq > 0) {
+        var key = head.slice(0, eq).trim().toLowerCase();
+        if (!map.has(key)) map.set(key, [at + eq + 1, end]);
+      }
+      at = end + 1;
+    }
+    indexed = {text: text, at: map};
+    return map;
+  }
   function iniValue(text, key) {
-    var m = new RegExp('(?:^|\\n)\\s*' + key + '\\s*=\\s*"?([^"\\r\\n]*)', 'i').exec(text);
-    return m ? m[1] : null;
+    var spot = iniIndex(text).get(key.toLowerCase());
+    return spot ? /^\s*"?([^"\r\n]*)/.exec(text.slice(spot[0], spot[1]))[1] : null;
+  }
+  // LTB: the same save text always has the same summary, so work it out once.
+  var summaries;
+  function summary(slot) {
+    summaries = summaries || {};
+    var text = read(slot), was = summaries[slot];
+    if (!text) { delete summaries[slot]; return null; }
+    if (was && was.text === text) return was.info;
+    var info = summarize(text);
+    summaries[slot] = {text: text, info: info};
+    indexed = null;
+    return info;
   }
   function summarize(text) {
     if (!text || !/\[savegame\]/i.test(text)) return null;
@@ -132,7 +163,7 @@
       // Coach mode / NFL league (dynasty/coach-mode.js): 'nfl:<club>' while
       // the coach is in the NFL, and whether Coach mode started the save.
       coachSide: iniValue(text, 'rb_coach_side'),
-      coachMode: /(?:^|\n)\s*rb_coach_mode\s*=/.test(text)
+      coachMode: iniValue(text, 'rb_coach_mode') !== null
     };
   }
   function storage() { return root.RBSaveStorage; }
@@ -219,7 +250,7 @@
     var last = kind === 'dynasty' ? CAREER_FIRST - 1 : SLOTS;
     var current = active();
     for (var slot = 1; slot <= last; slot++) {
-      var info = summarize(read(slot));
+      var info = summary(slot);
       var row = Object.assign({slot: slot, file: fileFor(slot), active: slot === current, empty: !info,
         careerSlot: slot >= CAREER_FIRST, label:label(slot)}, info || {});
       if (kind === 'dynasty' && (row.career || (row.empty && reservedForPlayer(slot)))) continue;

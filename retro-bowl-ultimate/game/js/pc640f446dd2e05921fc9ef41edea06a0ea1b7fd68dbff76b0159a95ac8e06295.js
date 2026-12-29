@@ -246,7 +246,13 @@
       H.button('POSITION   '+x.pos,154,77,155,27,editable(x)?go('positions'):null,'j-tab')+
       H.button(root.LTB?.styleOf(x.s)?.name||'PLAYSTYLE',315,77,155,27,go('playstyles'),creating&&!root.LTB?.styleOf(x.s)?'j-primary':'j-tab')+
       table(x,'number','NUMBER',154,108,b,1,0,99,'#'+b.number);
-    if(creating)out+=table(x,'stars',x.s.start==='nfl'?'PROSPECT RATING':'RECRUIT RATING',315,108,x.s,1,1,5,(x.s.stars||3)+' STAR');
+    // LTB: an NFL start is a draft round, not a recruit rating.
+    var nfl=creating&&x.s.start==='nfl'&&root.LTB?.start,rd=nfl?nfl.round(x.s):0;
+    if(nfl)out+=ui.box(315,108,155,46)+ui.text('DRAFTED IN',315,108,155,17,8,ui.muted,'center')+
+      H.button('<',315,125,34,29,rd>1?function(){nfl.pickRound(x.s,rd-1);save(x);}:null)+
+      H.button(nfl.ROUNDS[rd][0],350,125,85,29,go('startRound'),'j-tab')+
+      H.button('>',436,125,34,29,rd<8?function(){nfl.pickRound(x.s,rd+1);save(x);}:null);
+    else if(creating)out+=table(x,'stars','RECRUIT RATING',315,108,x.s,1,1,5,(x.s.stars||3)+' STAR');
     else out+=ui.box(315,108,155,46)+ui.text('BODY TYPE',316,108,154,17,8,ui.muted,'center')+
       H.button(['AUTO','LEAN','BULKY'][b.body],315,125,155,29,go('physique'),'j-tab');
     out+=measurements(x,158);

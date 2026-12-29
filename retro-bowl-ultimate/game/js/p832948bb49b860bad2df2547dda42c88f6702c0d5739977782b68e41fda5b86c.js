@@ -1049,8 +1049,111 @@
       throw error;
     }
   }
-  // LTB: an NFL start can name its club. That club trades for the pick: it
-  // sends its weakest player at your position the other way.
+  // LTB: a club that lost a starter signs the best free agent for the spot, and
+  // releases its least needed player if that is one too many.
+  function restock(club) {
+    var list = state.teams[club];
+    C.needs(list).forEach(function (pos) {
+      var q = state.market.filter(function (r) { return r.pos === pos && !r.rbCareerProspect; }).sort(function (a, b) { return b.ovr - a.ovr; })[0];
+      if (q) state.market.splice(state.market.indexOf(q), 1);
+      else {
+        // Nobody is out there: another club's spare, or else a street signing.
+        var spare = [];
+        state.teams.forEach(function (team, c) { if (c !== club) team.forEach(function (r) { if (r.pos === pos && !r.rbCareerProspect && C.needs(team.filter(function (v) { return v !== r; })).indexOf(pos) < 0) spare.push([team, r]); }); });
+        spare = spare.sort(function (a, b) { return a[1].ovr - b[1].ovr; })[0];
+        if (spare) { q = spare[1]; spare[0].splice(spare[0].indexOf(q), 1); }
+        else {
+          var like = state.teams.flat().filter(function (r) { return r.pos === pos && !r.rbCareerProspect; }).sort(function (a, b) { return a.ovr - b.ovr; })[0], names = state.market.map(function (r) { return r.name.split(' '); }).filter(function (n) { return n.length === 2; });
+          q = Object.assign(JSON.parse(JSON.stringify(like)), {id: ++state.serial, ovr: Math.min(62, like.ovr), age: 27, years: 1, salary: 1, seasonStats: undefined, careerStats: undefined, lastGame: undefined, college: undefined});
+          if (names.length > 1) q.name = names[0][0] + ' ' + names[names.length - 1][1];
+        }
+      }
+      list.push(q);
+    });
+    while (list.length > C.limit) {
+      var cut = list.filter(function (q) { return !q.rbCareerProspect && !C.needs(list.filter(function (r) { return r !== q; })).length; }).sort(function (a, b) { return a.ovr - b.ovr; })[0];
+      if (!cut) break;
+      list.splice(list.indexOf(cut), 1);
+      state.market.push(C.freeAgent(state, cut));
+    }
+  }
+  // LTB: an NFL start names the round it was drafted in. Change places with a
+  // player taken there (your position if there is one), contract included.
+  // Round 8 is undrafted: a rookie nobody took gets your pick instead.
+  function careerSlot(m, round, club) {
+    var info = careerStatus(m);
+    if (!info || !info.player || !(round >= 1 && round <= 8)) return false;
+    var prior = state;
+    try {
+      state = JSON.parse(JSON.stringify(state));
+      var rows = state.picks || [], log = (state.rbDrafts || []).slice(-1)[0], p = careerPlayer(info.entry.ref).player;
+      var row = function (id) { return rows.find(function (r) { return r[2] === id; }) || null; };
+      var spot = function (id) {
+        for (var c = 0; c <= 32; c++) { var list = c < 32 ? state.teams[c] : state.market, at = list.findIndex(function (q) { return q.id === id; }); if (at >= 0) return {club: c < 32 ? c : -1, list: list, at: at, player: list[at]}; }
+        return null;
+      };
+      var near = function (a, b) { return Math.abs(a.player.ovr - p.ovr) - Math.abs(b.player.ovr - p.ovr); };
+      var own = row(p.id), q = null, same = function (s) { return s && s.player.id !== p.id && s.player.pos === p.pos; };
+      if (round > 7) {
+        if (!own) { Object.assign(p, {salary: 1, years: 3}); if (!writeDynasty()) throw Error('Could not save the draft'); return true; }
+        var fresh = [];
+        state.teams.concat([state.market]).forEach(function (list) { list.forEach(function (r) { if (r.pos === p.pos && r.id !== p.id && r.college && !row(r.id) && !(r.careerStats && r.careerStats.games)) fresh.push(spot(r.id)); }); });
+        q = fresh.sort(function (a, b) { return b.player.ovr - a.player.ovr; })[0] || state.market.filter(function (r) { return !row(r.id) && r.id !== p.id; }).sort(function (a, b) { return (b.pos === p.pos) - (a.pos === p.pos) || b.ovr - a.ovr; }).map(function (r) { return spot(r.id); })[0];
+      } else {
+        if (own && Math.floor(own[0] / 32) + 1 === round && !(club >= 0 && own[1] !== club)) { state = prior; return true; }
+        var there = rows.filter(function (r) { return Math.floor(r[0] / 32) + 1 === round && r[2] !== p.id; });
+        // Someone still with the club that drafted him, if there is one.
+        var kept = there.filter(function (r) { var s = spot(r[2]); return s && s.club === r[1]; });
+        if (kept.length) there = kept;
+        q = club >= 0 && there.filter(function (r) { return r[1] === club; }).map(function (r) { return spot(r[2]); }).filter(Boolean)[0] ||
+          there.map(function (r) { return spot(r[2]); }).filter(same).sort(near)[0] || there.map(function (r) { return spot(r[2]); }).filter(Boolean).sort(near)[0];
+      }
+      // Two positions change places only if both clubs can still field a team.
+      var fine = function (s) {
+        if (s.player.pos === p.pos) return true;
+        return s.club < 0 || !C.needs(s.list.filter(function (r) { return r !== s.player; }).concat(p)).length;
+      };
+      if (q && round <= 7 && !fine(q)) {
+        var at = there.map(function (r) { return spot(r[2]); }).filter(Boolean);
+        q = at.filter(same).sort(near)[0] || at.filter(fine).sort(near)[0];
+      }
+      if (!q) { state = prior; return false; }
+      var a = spot(p.id), b = q, other = b.player, ra = own, rb = row(other.id);
+      // Contracts belong to the pick, not the player.
+      var pay = [p.salary, p.years]; p.salary = other.salary; p.years = other.years; other.salary = pay[0]; other.years = pay[1];
+      a.list[a.at] = other; b.list[b.at] = p;
+      if (ra) ra[2] = other.id;
+      if (rb) rb[2] = p.id;
+      var moved = [p, other];
+      state.market = state.market.map(function (r) { return moved.indexOf(r) >= 0 ? C.freeAgent(state, r) : r; });
+      // Nobody drafted you: the minimum, for three years.
+      if (round > 7) Object.assign(careerPlayer(info.entry.ref).player, {salary: 1, years: 3});
+      // The draft log and each player's own record.
+      [[p, rb], [other, ra]].forEach(function (pair) {
+        var who = pair[0], r = pair[1], n = r ? r[0] + 1 : 0;
+        if (who.college) {
+          if (r) { who.college.drafted = 'R' + (Math.floor(r[0] / 32) + 1) + ' #' + n; who.college.draftClub = r[1]; if (log) who.college.year = log.year; }
+          else { delete who.college.drafted; delete who.college.draftClub; }
+        }
+        var line = r && log && log.picks.find(function (v) { return v.n === n; });
+        if (line) { line.name = who.name; line.pos = who.pos; line.ovr = who.ovr; line.school = who.college && who.college.school; line.uid = who.college && who.college.uid; line.level = who.college && who.college.level; line.mine = who.college && who.college.mine; }
+      });
+      if (a.club >= 0) restock(a.club);
+      state.rbPlayerCareer.pick = rb ? rb[0] + 1 : 0;
+      state.rbPlayerCareer.draftClub = rb ? rb[1] : -1;
+      delete state.rbPlayerCareer.order;
+      C.validate(state);
+      if (!writeDynasty()) throw Error('Could not save the draft');
+      return true;
+    } catch (error) {
+      state = prior;
+      console.warn('[NFL league] Draft round', error);
+      return false;
+    }
+  }
+  // LTB: an NFL start can name its club. That club trades for the pick. It keeps
+  // its starter, so you may have a job to win: what goes the other way is the
+  // weakest player it can spare, at your position only if your old club needs one.
   function careerPlace(m, club) {
     var info = careerStatus(m);
     if (!info || !info.player || !state.teams[club]) return false;
@@ -1058,10 +1161,15 @@
     var prior = state;
     try {
       state = JSON.parse(JSON.stringify(state));
-      var p = careerPlayer(info.entry.ref).player, home = info.club >= 0 ? state.teams[info.club] : state.market, next = state.teams[club];
-      var back = next.filter(function (q) { return q.pos === p.pos; }).sort(function (a, b) { return a.ovr - b.ovr; })[0];
+      var p = careerPlayer(info.entry.ref).player, from = info.club, home = from >= 0 ? state.teams[from] : state.market, next = state.teams[club];
       home.splice(home.indexOf(p), 1);
-      if (back) { next.splice(next.indexOf(back), 1); home.push(info.club >= 0 ? back : C.freeAgent(state, back)); }
+      var short = from >= 0 && C.needs(home).indexOf(p.pos) >= 0;
+      var spare = next.filter(function (q) { return !C.needs(next.concat(p).filter(function (r) { return r !== q; })).length; }).sort(function (a, b) { return a.ovr - b.ovr; });
+      var back = short ? spare.filter(function (q) { return q.pos === p.pos && (q.ovr <= p.ovr || next.filter(function (r) { return r.pos === p.pos; }).length > 1); })[0] : spare[0];
+      if (back && (short || next.length >= C.limit || from >= 0 && home.length < C.limit)) { next.splice(next.indexOf(back), 1); home.push(from >= 0 ? back : C.freeAgent(state, back)); }
+      else back = null;
+      // Your old club is left without a starter there: it signs the best one available.
+      if (from >= 0) restock(from);
       next.push(p);
       var pick = (state.picks || []).find(function (row) { return row[2] === p.id; });
       if (pick) pick[1] = club;
@@ -1074,8 +1182,10 @@
       if (!writeDynasty()) throw Error('Could not save the team');
       return true;
     } catch (error) {
+      // The club you wanted could not make room: stay where you were drafted.
       state = prior;
-      throw error;
+      console.warn('[NFL league] Chosen club', error);
+      return false;
     }
   }
   function careerSign(m, club) {
@@ -2349,6 +2459,11 @@
     franchise: openFranchise, you: function () { return state && state.rbYou || null; }, pickClub: pickClub,
     headlines: function () { return collegeHeadlines(RBC27.master()); },
     carouselMoves: carouselMoves,
-    careerDraft: careerDraft, careerStatus: careerStatus, careerWeek: careerWeek, careerSign: careerSign, careerPlace: careerPlace, careerRate: careerRate, careerMarket: careerMarket, careerDeal: careerDeal, careerTrade: careerTrade, careerRenew:careerRenew, careerPractice:careerPractice, careerUpgrade:careerUpgrade,
+    // LTB: coming out of college you go about where the scouts said you would.
+    careerDraft: function (m, player) {
+      var round = player && root.LTB?.start?.projected?.(m), result = careerDraft(m, player);
+      if (result && round) { careerSlot(m, round, -1); return careerStatus(m); }
+      return result;
+    }, careerStatus: careerStatus, careerWeek: careerWeek, careerSign: careerSign, careerPlace: careerPlace, careerSlot: careerSlot, careerRate: careerRate, careerMarket: careerMarket, careerDeal: careerDeal, careerTrade: careerTrade, careerRenew:careerRenew, careerPractice:careerPractice, careerUpgrade:careerUpgrade,
     offseason: function (candidates) { var m = RBC27.master(); return dynasty(m) && state ? offseason(m, num(m.gmlyear, 1), candidates || []) : null; }};
 })(typeof window !== 'undefined' ? window : null);

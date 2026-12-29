@@ -902,7 +902,8 @@
       return null;
     }
     try {
-      return await loadBowlImage(ENDZONE_ROOT + encodeURIComponent(file), null, 40);
+      // LTB: the art is 48 pixels tall. Asking for 40 turned every one of them away.
+      return await loadBowlImage(ENDZONE_ROOT + encodeURIComponent(file), null, 48);
     } catch (error) {
       console.warn('[Field] Failed bowl endzone ' + file + ':', error);
       return null;

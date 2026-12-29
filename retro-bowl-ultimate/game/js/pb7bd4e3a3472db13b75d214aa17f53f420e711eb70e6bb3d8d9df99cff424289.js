@@ -660,8 +660,22 @@
     for(const side of ['away','home']){
       const id=g[side],active=lineup(s,id);
       if(played){
-        // Never substitute a simulated line for missing live data.
-        for(const p of active)if(lines?.has(p.id))record(p,lines.get(p.id),week);
+        // LTB: one side of the ball is played out of sight, so nobody wrote its
+        // stats down. Build those from the real final score. Live numbers stay as they are.
+        const unit=p=>['QB','RB','WR','TE','K','P','OL'].includes(p.pos)?0:1,did=p=>{const l=lines?.get(p.id);return !!l&&['attempts','rush_attempts','yards','tackles','sacks','int'].some(k=>l[k]>0);};
+        const seen=[0,1].map(u=>active.some(p=>unit(p)===u&&did(p)));
+        let fill=null;
+        if(!(seen[0]&&seen[1])&&lines){
+          try{
+            const full=box.game(seed,g.a,g.h,{away:box.style(s.year,g.away),home:box.style(s.year,g.home)});
+            fill=box.split(active.map(p=>({role:p.pos,stars:unitRating(s,id,p)/2,status:'active'})),full[side],full[side==='away'?'home':'away'],box.sideRng(seed,side)).lines;
+          }catch(e){console.warn('[NFL league] Off screen stats',e);}
+        }
+        active.forEach((p,i)=>{
+          const live=lines?.get(p.id);
+          if(fill&&!seen[unit(p)]&&fill[i])record(p,Object.assign({},fill[i],live&&did(p)?live:{}),week);
+          else if(live)record(p,live,week);
+        });
         continue;
       }
       const depth=active.map(p=>({role:p.pos,stars:unitRating(s,id,p)/2,status:'active'}));

@@ -233,6 +233,7 @@
       var devMult = coach('devMult', t, 1);
       (roster || []).forEach(function (p) {
         if (!p) return;
+        root.LTB?.stats?.closeCollege(t, p); // LTB keeps the season's line before it is wiped
         if (!root.RBC27CollegeEligibility.advanceAge(p)) return;
         p.stats = {}; root.rb_dynasty_player_stats(p); p.injuredWeeks = 0;
         grow(p, Math.round(GROWTH_BASE * devMult * traitOf(p) * rnd(1 - GROWTH_SPREAD, 1 + GROWTH_SPREAD)));

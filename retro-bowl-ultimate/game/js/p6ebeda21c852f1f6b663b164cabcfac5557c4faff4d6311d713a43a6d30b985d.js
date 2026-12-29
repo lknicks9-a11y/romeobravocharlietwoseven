@@ -267,7 +267,8 @@
       out+=t('SEASON COMPLETE',214,39,253,21,11,gold)+
         t(q.years>0?term(q)+' left on your deal':'Your contract has expired.',214,70,253,19)+
         t(q.years>0?'Report for another season.':'Return or test the market.',214,93,253,20,8,muted)+
-        btn('NEXT SEASON',()=>renew(x,false),213,133,256,38,'j-primary');
+        btn('NEXT SEASON',()=>renew(x,false),213,133,256,38,'j-primary')+
+        (root.LTB?.league?.wrapUp?.(x)||''); // LTB: how the year ended
       const talk=root.LTB?.deals?.canExtend(x); // LTB: talk to your own club first
       if(talk)out+=btn(q.years<=0?'RE-SIGN TALKS':'EXTENSION TALKS',()=>root.LTB.deals.proTalk(x,q.club),213,176,q.years<=0?125:256,38);
       if(q.years<=0)out+=btn('TEST FREE AGENCY',()=>renew(x,true),talk?344:213,176,talk?125:256,38);
@@ -339,39 +340,48 @@
       btn(free?'OFFERS':'TEAM','pros',375,238,94,28,'j-tab');
     return {title:'CONTRACT',extra:out,footer};
   });
+  // LTB: the week's report. The score, your line in football words, the grade
+  // and what the game taught you.
   H.page('proGame',x=>{
     const q=x.pro;
     if(!q)return notYet('GAME REPORT');
-    const {text:t,box:b}=H.ui,points=q.entry?.points||0,rating=q.rating??root.RBC27CareerBuilder.grade(x.s);
-    const stats=Object.entries(q.player?.last||{}).filter(([k,v])=>k!=='games'&&Number.isFinite(v));
-    let out=clubPanel(x)+t('LAST GAME',214,37,160,16,9,gold);
-    if(!stats.length)out+=t('No stats yet.',214,94,251,36,9,muted,'center');
-    stats.slice(0,9).forEach(([key,value],i)=>{
-      const y=56+i*13;
-      out+=b(211,y,259,13,i%2?ink:strip)+t(key.replace(/_/g,' ').toUpperCase(),216,y,170,13,8)+t(value,409,y,55,13,8,mint,'right');
-    });
-    out+=t('DEVELOPMENT POINTS: '+points,214,180,253,14,8,gold)+
+    const {text:t,box:b,logo}=H.ui,points=q.entry?.points||0,rating=q.rating??root.RBC27CareerBuilder.grade(x.s),S=root.LTB?.stats;
+    const last=q.player?.last,game=!x.preview&&root.LTB?.league?.lastGame?.(x),lines=S?S.report(last,x.pos,true):[];
+    let out=clubPanel(x);
+    if(game)out+=b(211,35,259,30,ink)+logo(game.opp,214,37,26,true)+t((game.home?'VS ':'AT ')+team(game.opp),244,37,110,13,8)+
+      t(game.name,244,51,110,11,7,muted)+t((game.us>game.them?'WIN ':game.us<game.them?'LOSS ':'TIE ')+game.us+'-'+game.them,350,35,114,30,13,game.us>game.them?mint:game.us<game.them?'#ff9a93':'#fff','right');
+    else out+=t('LAST GAME',214,37,160,16,9,gold);
+    if(!last||!last.games)out+=t(q.player?.start?'No game yet.':'You did not get in this week.',214,104,251,20,9,muted,'center');
+    else{
+      lines.slice(0,9).forEach(([key,value],i)=>{
+        const l=211+87*(i%3),y=69+32*Math.floor(i/3);
+        out+=b(l,y,85,30,strip)+t(key,l+3,y+2,79,11,6.8,muted,'center')+t(value,l+3,y+13,79,15,11,'#fff','center');
+      });
+      const g=root.LTB?.life?.proRating?.(x),xp=game&&root.LTB?.play?.earned?.(x)||[];
+      out+=t(g?'GAME GRADE  '+Math.min(10,g).toFixed(1):'',214,167,120,12,8,g>=9?gold:g>=6?mint:muted)+
+        t(xp.length?'BADGES  '+xp.slice(0,2).map(v=>v[0]+' +'+v[1]).join('  '):'',300,167,168,12,7,muted,'right');
+    }
+    out+=t('DEVELOPMENT POINTS  '+points,214,182,253,12,8,gold)+
       btn('+3 SKILL POINTS  /  3 POINTS',()=>{
         if(x.preview)return H.toast('Not available in the test career');
         try{
           if(!L().careerUpgrade(x.m))return H.toast(rating>=99?'Already at 99 overall':'Earn 3 points by playing games');
           root.LTB?.award(x.s,3);H.toast('+3 SKILL POINTS');H.open('proGame');
         }catch(e){C.warn('pro upgrade',e);H.toast('Upgrade could not be saved. Try again.');}
-      },213,196,256,30,points>=3&&rating<99?'j-primary':'j-flat');
-    return {title:'GAME REPORT',extra:out,footer:btn('SEASON STATS','proStats',229,238,126,28)+btn('CONTINUE','pros',360,238,109,28,'j-primary')};
+      },213,198,256,29,points>=3&&rating<99?'j-primary':'j-flat');
+    return {title:'GAME REPORT',extra:out,footer:btn('BOX SCORE',game?()=>root.LTB.league.openBox('n',game.box):null,151,238,96,28)+btn('SEASON STATS','proStats',250,238,112,28)+btn('CONTINUE',()=>H.home('hub'),366,238,103,28,'j-primary')};
   });
   H.page('proStats',x=>{
     const q=x.pro;
-    if(!q)return notYet('PRODUCTION');
-    const {text:t,box:b}=H.ui,stats=Object.entries(q.player?.stats||{}).filter(([,v])=>Number.isFinite(v));
-    let out=clubPanel(x)+t('SEASON',214,37,160,16,9,gold)+t('LAST',357,37,48,16,8,muted,'right')+t('TOTAL',412,37,55,16,8,gold,'right');
-    if(!stats.length)out+=t('No stats recorded this season.',214,94,251,36,9,muted,'center');
-    stats.forEach(([key,value],i)=>{
-      const y=56+i*12;
-      out+=b(211,y,259,12,i%2?ink:strip)+t(key.replace(/_/g,' ').toUpperCase(),216,y,135,12,8)+
-        t(q.player.last?.[key]||0,354,y,49,12,8,muted,'right')+t(value,409,y,55,12,8,mint,'right');
+    if(!q)return notYet('SEASON STATS');
+    const {text:t,box:b}=H.ui,S=root.LTB?.stats,total=S&&q.player?.stats?.games?S.report(q.player.stats,x.pos,true):[],last=S?S.report(q.player?.last,x.pos,true):[];
+    let out=clubPanel(x)+t('THIS SEASON',214,37,130,16,9,gold)+t('LAST GAME',340,37,66,16,7,muted,'right')+t('TOTAL',412,37,55,16,8,gold,'right');
+    if(!total.length)out+=t('No stats recorded this season.',214,94,251,36,9,muted,'center');
+    else total.concat([['GAMES',String(q.player.stats.games)]]).forEach(([key,value],i)=>{
+      const y=56+i*16;
+      out+=b(211,y,259,15,i%2?ink:strip)+t(key,216,y,135,15,8)+t(last[i]?.[1]??'',354,y,49,15,8,muted,'right')+t(value,409,y,55,15,9,mint,'right');
     });
-    return {title:'PRODUCTION',extra:out,footer:btn('GAME REPORT','proGame',151,238,116,28)+btn('CAREER STATS','stats',270,238,114,28)+btn('LEGACY','legacy',387,238,82,28)};
+    return {title:'SEASON STATS',extra:out,footer:btn('GAME REPORT','proGame',151,238,110,28)+btn('CAREER STATS',x.preview?'stats':()=>S.openMine(),264,238,114,28)+btn('LEGACY','legacy',381,238,88,28)};
   });
   function legacy(x){ // also H.legacy for the Legacy page
     const games=(x.s.seasons||[]).concat(x.s.season||[]).reduce((n,a)=>n+(a.g||0),0);

@@ -153,7 +153,13 @@
   }
   Play.hit = hit;
   // Hand the finished game's XP over, once.
-  Play.take = function () { var s = session; session = null; return s && s.plays > 2 ? s.xp : null; };
+  var taken = null;
+  Play.take = function () { var s = session; session = null; if (s) taken = {xp: s.xp, at: Date.now()}; return s && s.plays > 2 ? s.xp : null; };
+  // The badges the game you just played fed, best first: [name, XP].
+  Play.earned = function () {
+    if (!taken || Date.now() - taken.at > 6e5) return [];
+    return Object.keys(taken.xp).map(function (id) { return [D.BADGES[id].name || id, Math.round(taken.xp[id])]; }).filter(function (v) { return v[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; });
+  };
   Play.session = function () { return session; };
 
   function mod(name, fn) { R.modifiers(name).add('ltb/play', fn); }

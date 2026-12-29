@@ -90,7 +90,9 @@
   }
   function weekAction(x,p,opp,next){
     if(next==='week'){
-      const label=x.preview?'TEST WEEK':opp.uid==null?'ADVANCE WEEK':
+      // LTB: closed the game on the results screen? The game is played, only the week is left.
+      const over=opp.fixture!=null&&String(C.get(opp.fixture,'human_win'))!=='unplayed';
+      const label=x.preview?'TEST WEEK':opp.uid==null?'ADVANCE WEEK':over?'FINISH WEEK':
         p.starter?'PLAY GAME':p.reps?'PLAY REPS':'ADVANCE WEEK';
       return {label,go:H.advance,regular:true};
     }
@@ -112,12 +114,14 @@
     const inSeason=action.regular;
     const event=next==='offseason'?stageNames[x.j.phase]:next==='retired'?'CAREER COMPLETE':
       next==='draftPrep'?'DRAFT PREPARATION':opp.uid!=null?(opp.at?'AT ':x.pro?'':'VS ')+opp.name:opp.name;
-    const starting=inSeason&&p.starter&&p.available;
-    const focus=starting?'STARTING THIS WEEK':inSeason?root.RBC27CareerPractice.gapLine(x,r):goal(x,p,inbox);
+    const idle=inSeason&&opp.uid==null&&!(x.pro&&x.pro.club<0); // LTB: nobody starts a week without a game
+    const starting=inSeason&&!idle&&p.starter&&p.available;
+    const focus=idle?opp.name==='BOWL SEASON'?'WAITING ON YOUR BOWL GAME':opp.name==='SEASON OVER'?'OFFSEASON IS NEXT':'NO GAME THIS WEEK':
+      starting?'STARTING THIS WEEK':inSeason?root.RBC27CareerPractice.gapLine(x,r):goal(x,p,inbox);
     const camp=x.pro?.week===1&&x.pro.club>=0&&!x.pro.finished&&!x.j.retired;
     const mark=opp.uid==null?null:opp.uid;
     const opponentRecord=mark!=null&&!x.pro?H.ui.record(mark):'';
-    const roleDetail=starting?'COACH TRUST '+H.trust(x).hc:
+    const roleDetail=starting||idle?role(x,p)+'   /   COACH TRUST '+H.trust(x).hc:
       inSeason&&r.depth.best?'COMPETITION: '+r.depth.best.name.toUpperCase():role(x,p);
     const messages=inbox.unread?'MESSAGES '+inbox.unread:'MESSAGES';
     const highlights=x.j.recap?'recap':x.j.covers?.length?'news':'legacy';
@@ -153,11 +157,11 @@
   H.page('football',x=>{
     const r=root.RBC27CareerPractice.rotation(x),p=r.plan,inbox=H.inbox(x);
     const state=H.frame(),section=state.footballSection||'depth';
-    const headings=[['DEPTH CHART','depth'],['PRACTICE','practice'],['SCHEDULE','schedule'],['LEAGUE','league']];
+    const headings=[['DEPTH CHART','depth'],['PRACTICE','practice'],['SCHEDULE','schedule'],...(x.pro?[['MY CLUB','league']]:[])];
     let out=box(10,35,460,30,'var(--j-head,#241934)');
     headings.forEach(([title,id],i)=>{
-      const selected=section===id;
-      out+=H.button(title,10+115*i,35,115,30,()=>{state.footballSection=id;},'j-quiet j-destination',false,
+      const selected=section===id,wide=460/headings.length;
+      out+=H.button(title,10+wide*i,35,wide,30,()=>{state.footballSection=id;},'j-quiet j-destination',false,
         selected?{'aria-current':'page'}:undefined);
     });
     let title,detail,status,primary,links;
@@ -174,10 +178,10 @@
       primary=['VIEW SCHEDULE','schedule'];
       links=[['OFFSEASON CALENDAR','See the stages between seasons','calendarStages']];
     }else if(section==='league'){
-      title=x.pro?'PRO LEAGUE':'COLLEGE LEAGUE';
-      detail=x.pro?'Follow the standings and your club.':'Follow the standings and season news.';
-      primary=['VIEW LEAGUE','league'];
-      links=x.pro?[['CONTRACT','Review your pay and years remaining','contractInfo'],['PRO TEAM','Team screen and season decisions','pros']]:[];
+      title='MY CLUB';
+      detail='Your contract, your club and the season ahead.';
+      primary=['CONTRACT','contractInfo'];
+      links=[['PRO TEAM','Team screen and season decisions','pros'],['PROMISES','See what the team committed to','promises']];
     }else{
       title=role(x,p);
       detail=root.RBC27CareerPractice.gapLine(x,r);
@@ -312,7 +316,8 @@
       out+=H.ui.sprite(icon,204,y+3,16)+t(label,226,y,80,22,8,'#fff')+t(fmt(a),300,y,56,22,8,muted,'right')+t('>',356,y,12,22,8,muted,'center')+
         t(fmt(b),368,y,52,22,8,'#fff','right')+t(r?(n>0?'+':'')+(money?k$(n):n):'',422,y,44,22,7,n<0?'#ff998d':n>0?green:muted,'right');
     });
-    return {title:'WEEKLY RECAP',extra:out,footer:btn('PLAYER','player',156,237,96,28,'j-tab')+btn('MOOD','mood',258,237,96,28,'j-tab')+btn('NEWS','news',360,237,110,28,'j-tab')};
+    const me=Number(x.m.gmlmyteam_id),boxed=played&&root.LTB?.league?()=>root.LTB.league.openBox('c',{wk:week,home:last.at?last.uid:me,away:last.at?me:last.uid}):null;
+    return {title:'WEEKLY RECAP',extra:out,footer:(boxed?btn('BOX SCORE',boxed,150,237,96,28,'j-tab'):'')+btn('PLAYER','player',250,237,70,28,'j-tab')+btn('MOOD','mood',324,237,66,28,'j-tab')+btn('NEWS','news',394,237,76,28,'j-tab')};
   });
   H.advance=function(){
     const x=H.context();
@@ -323,7 +328,12 @@
       if(++x.m.gmlweek>15){x.m.gmlyear++;x.m.gmlweek=1;x.j.phase=0;}
       H.home('hub');return;
     }
-    if(!available(x.m))return H.toast('Finish the current decision first.');
+    if(!available(x.m)){
+      // LTB: never send you looking for it. If the decision is under this page, show it.
+      const under=root.GetWithArray(root.YYASSET_REF(0x4f))?.length||
+        Array.from(document.querySelectorAll('.rbc-ui-screen')).some(n=>n.id!=='rbc-journey'&&n.offsetWidth&&n.offsetHeight);
+      return under?H.close():H.toast('Finish the current decision first.');
+    }
     continueFromHub(x);
   };
   H.page('preseason',x=>{
@@ -354,40 +364,6 @@
     if(x.preview||x.pro)return H.open('news');
     H.close();root.RBC27News.open();
   }
-  // LEAGUE: your team and the teams on your schedule by record, with the
-  // latest headline and every league room as an icon tile.
-  H.page('league',x=>{
-    const club=team(x),latest=x.j.covers?.[0];
-    const mine=H.ui.record(club.uid)||(x.preview?'4-1':'');
-    let out=box(10,34,224,197)+logo(club.uid,16,38,34,!!x.pro)+t(String(club.name).toUpperCase(),56,38,172,17,10)+
-      t((mine?mine+'   ':'')+when(x),56,55,172,13,8,gold);
-    // A table of the teams you play this year, best record first.
-    const seen=new Map();
-    if(!x.preview&&!x.pro)for(let i=1;i<=24;i++){const a=matchup(x,i);if(a.uid!=null&&!seen.has(a.uid))seen.set(a.uid,a);}
-    const rec=uid=>{const r=H.ui.record(uid);if(!r)return [0,0];const [w,l]=r.split('-').map(Number);return [w,l];};
-    const rows=[{uid:club.uid,name:club.name,me:true},...seen.values()].map(a=>({...a,r:rec(a.uid)}))
-      .sort((a,b)=>(b.r[0]-b.r[1])-(a.r[0]-a.r[1])||b.r[0]-a.r[0]).slice(0,7);
-    out+=t('TEAM',16,77,120,11,7,muted)+t('W-L',180,77,46,11,7,muted,'right')+box(14,89,216,1,'var(--j-rule,#796093)');
-    if(rows.length<2)out+=H.ui.para(x.pro?'NFL standings live in the league table.':'Standings fill in with a signed career save.',18,100,206,3,8,muted);
-    else rows.forEach((a,i)=>{
-      const y=92+i*17;
-      if(a.me)out+=box(14,y,216,16,'var(--j-sel,#76557c)');
-      out+=t(i+1,18,y,12,16,7,gold)+logo(a.uid,32,y+1,14)+t(String(a.name).toUpperCase(),50,y,128,16,7,a.me?gold:'#fff')+t(a.r.join('-'),180,y,46,16,8,'#fff','right');
-    });
-    out+=t(rows.length>1?'TEAMS ON YOUR SCHEDULE':'',16,229-12,200,10,6,muted);
-    // The newest headline, then the rooms.
-    out+=box(240,34,230,72)+t('IN THE NEWS',248,37,140,13,8,gold)+t(latest?.when||when(x),330,37,134,13,7,muted,'right')+
-      H.ui.para(latest?.title||'The season is under way.',248,54,214,2,9,'#fff',14)+
-      btn('NEWS',()=>headlines(x),402,80,62,22,'j-tab');
-    const rooms=[['STANDINGS','trophy',x.preview?null:()=>leagueTable(x)],['MEDIA','info',()=>H.open('media')],
-      ['NFL','helmet',x.preview?(x.pro?()=>H.open('pros'):null):()=>{H.close();root.RBC27ProLeague.open('afc');}]];
-    rooms.forEach(([label,icon,go],i)=>{out+=H.ui.tile(label,icon,240+i*78,112,74,56,go);});
-    // LTB: stats for every player and team.
-    [['PLAYER STATS','details','leagueStats'],['TEAM STATS','trophy','teamStats'],['MY STATS','star',null]].forEach(([label,icon,id],i)=>{
-      out+=H.ui.tile(label,icon,240+i*78,173,74,58,x.preview?null:id?()=>H.open(id):()=>root.LTB.stats.openMine());
-    });
-    return {title:'LEAGUE',extra:out,footer:x.preview?t('Sign in a test slot for league standings',151,237,318,26,8,muted,'right'):''};
-  });
   // SCHEDULE: the next game on top, the season in two columns of logos and
   // scores, and the seven offseason stages that follow along the bottom.
   const stageIcons=['spanner','details','star','weather','store','info','helmet'];
@@ -407,9 +383,27 @@
     const opp=matchup(x),now=x.j.phase??-1;
     let out=opp.uid!=null?H.ui.banner(x,10,40,460,40,{label:when(x),opp}):
       box(10,34,460,40)+t(when(x),18,37,220,13,8,gold)+t(String(opp.name).toUpperCase(),18,51,440,20,11);
+    const Lg=root.LTB?.league,club=x.pro&&!x.preview&&x.pro.club>=0?Lg?.world('n')?.teams[x.pro.club]:null;
+    // LTB: every game is a link, to its box score once it is played.
+    const link=(l,y,w,h,go,name)=>go?H.button('',l,y,w,h,go,'j-quiet',false,{'aria-label':name}):'';
+    if(club){
+      const rows=[];
+      for(let w=1;w<=18;w++)rows.push({w,g:club.games.find(g=>g.wk===w)});
+      club.games.filter(g=>g.wk>18).forEach(g=>rows.push({w:['WC','DIV','CON','SB'][g.wk-19],g}));
+      const n=Math.ceil(rows.length/2),h=Math.min(16,146/n);
+      out+=box(10,84,227,148)+box(243,84,227,148);
+      rows.forEach((r,i)=>{
+        const l=i<n?10:243,y=85+i%n*h,g=r.g,won=g&&g.us>g.them;
+        if(r.w===x.pro.week||g&&g.wk===x.pro.week)out+=box(l+2,y,223,h,'var(--j-sel,#76557c)');
+        out+=t(r.w,l+4,y,20,h,7,gold)+(g?logo(g.opp,l+25,y+1,h-3,true)+t((g.home?'':'AT ')+root.RBC27ProLeague.team(g.opp).toUpperCase(),l+43,y,118,h,7.6)+
+          t(g.done?(won?'W ':g.us<g.them?'L ':'T ')+g.us+'-'+g.them:'',l+160,y,61,h,7.6,won?green:'#ff977c','right')+
+          link(l,y,227,h-.5,()=>g.done?Lg.openBox('n',{wk:g.wk,home:g.home?club.id:g.opp,away:g.home?g.opp:club.id}):Lg.openTeam('n',g.opp),'Week '+r.w):t('BYE',l+43,y,118,h,7.6,muted));
+      });
+      return {title:'NFL SCHEDULE',extra:out,footer:btn('STANDINGS',()=>{H.open('lgStand');H.frame().lvl='n';H.refresh();},260,237,100,28,'j-tab')+btn('PRO FOOTBALL','pros',364,237,106,28,'j-tab')};
+    }
     if(x.pro)return {title:'NFL SCHEDULE',extra:out+box(10,84,460,108)+t('NFL WEEK '+x.pro.week,18,90,200,16,9,gold)+
       t(x.pro.club<0?'Sign with a club to see the slate.':'Your club plays one game a week through the playoffs.',18,110,440,16,8,muted)+
-      btn('PRO FOOTBALL','pros',18,150,214,34,'j-primary')+btn('NFL LEAGUE',x.preview?null:()=>leagueTable(x),248,150,214,34)};
+      btn('PRO FOOTBALL','pros',18,150,214,34,'j-primary')+btn('FULL SCHEDULE',x.preview||x.pro.club<0?null:()=>root.LTB.league.openTeam('n',x.pro.club),248,150,214,34)};
     const list=[];
     if(!x.preview)for(let i=1;i<=24;i++){
       const a=matchup(x,i);
@@ -424,13 +418,14 @@
       const played=a.fixture!=null&&us>=0&&them>=0&&a.week<x.m.gmlweek;
       if(a.week===Math.max(1,x.m.gmlweek))out+=box(l+2,y,223,h,'var(--j-sel,#76557c)');
       out+=t(a.week,l+5,y,17,h,7,gold)+logo(a.uid,l+23,y+1,h-2)+t((a.at?'AT ':'')+a.name,l+25+h,y,150-h,h,7)+
-        t(played?(us>them?'W ':us<them?'L ':'T ')+us+'-'+them:'',l+170,y,51,h,7,played?(us>them?green:'#ff977c'):'#fff','right');
+        t(played?(us>them?'W ':us<them?'L ':'T ')+us+'-'+them:'',l+170,y,51,h,7,played?(us>them?green:'#ff977c'):'#fff','right')+
+        link(l,y,227,h,a.uid==null||!Lg||x.setup?null:()=>{const me=Number(x.m.gmlmyteam_id);return played?Lg.openBox('c',{wk:a.week,home:a.at?a.uid:me,away:a.at?me:a.uid}):Lg.openTeam('c',a.uid);},'Week '+a.week);
     });
     out+=t('AFTER THE SEASON',12,190,150,10,7,muted)+strip(x,10,200,460,now);
-    return {title:'SEASON SCHEDULE',extra:out,footer:btn('OFFSEASON','calendarStages',328,237,142,28,'j-tab')};
+    return {title:'SEASON SCHEDULE',extra:out,footer:(x.preview?'':t('Tap a game',160,237,160,28,7,muted,'center'))+btn('OFFSEASON','calendarStages',328,237,142,28,'j-tab')};
   });
   H.page('calendarStages',x=>({title:'OFFSEASON CALENDAR',extra:timeline(x,x.j.phase??-1)+
-    box(238,35,232,104)+t('AFTER THE SEASON',246,40,216,16,9,gold)+H.ui.para('Seven stages take you from bowl season to the opening depth chart. Sim any stage or play it.',246,60,216,4,8,muted)+
+    box(238,35,232,104)+t('AFTER THE SEASON',246,40,216,16,9,gold)+H.ui.para('Seven stages take you from bowl season to the opening depth chart. Play any stage or move on.',246,60,216,4,8,muted)+
     btn('TRAINING','work',238,146,232,35,'j-primary')+btn('SCHEDULE','schedule',238,187,232,35)}));
   // A vertical stage list with the native icon for each stage.
   function timeline(x,i){
@@ -448,10 +443,11 @@
     const x=H.context();if(!x||x.preview||x.j.campYear===m.gmlyear)return false;
     returnToCollege=next;x.j.phase=x.j.phase??0;H.save();return H.home('offseason');
   };
-  function nextPhase(x,skip){
+  function nextPhase(x){
     const i=x.j.phase;
-    if(!skip&&[2,6].includes(i)&&String(x.j.practice?.[stages[i]])!==String(x.m.gmlyear))return H.open(stages[i]);
-    if(i===2||i===6)news(x,stageNames[i],skip?'Coach ran the scrimmage.':'A fresh evaluation goes to the staff.');
+    // LTB: moving on always moves on. PLAY is its own button.
+    const played=String(x.j.practice?.[stages[i]])===String(x.m.gmlyear);
+    if(i===2||i===6)news(x,stageNames[i],!played?'Coach ran the scrimmage.':'A fresh evaluation goes to the staff.');
     if(i<6){x.j.phase++;H.save();return H.refresh();}
     delete x.j.phase;x.j.campYear=x.m.gmlyear;
     H.save();
@@ -463,8 +459,8 @@
     const out=timeline(x,i)+box(238,35,232,64)+t(stageNames[i],247,42,214,19,11,gold)+
       t(narr[i],247,67,214,22)+btn(['LIFT','PRACTICE','PLAY SPRING GAME','TRAIN','VIEW DEALS','INTERVIEW','REPORT TO CAMP'][i],stages[i],238,104,232,34)+
       btn('TRAIN','work',238,144,111,29,'j-tab')+btn('DEPTH','depth',355,144,115,29,'j-tab')+
-      btn('SIM STAGE',()=>nextPhase(x,true),238,180,102,32,'j-tab')+
-      btn('CONTINUE',()=>nextPhase(x,false),346,180,124,32,'j-primary')+
+      btn('SKIP TO SEASON',()=>{x.j.phase=6;nextPhase(x);},238,180,116,32,'j-tab')+
+      btn('CONTINUE',()=>nextPhase(x),360,180,110,32,'j-primary')+
       t('NEXT   '+(stageNames[i+1]||'SEASON OPENER'),240,214,229,19,8,muted);
     return {title:'OFFSEASON',extra:out};
   });
