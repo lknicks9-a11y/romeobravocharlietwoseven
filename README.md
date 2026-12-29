@@ -19,51 +19,14 @@ Online play has been removed.
 To change names, prices or badge strength, edit `retro-bowl-ultimate/game/js/ltb-data.js` (gear is in `ltb-gear.js`, sponsors in `ltb-brands.js`, NIL in `ltb-money.js`).
 The rest is in the other `ltb-` files next to it. Each one says at the top what it does.
 
-Everything below is the original project's README.
+## Play on a phone
 
----
+Open the link in Safari or Chrome, turn the phone sideways, and use Share > Add to Home Screen so it runs full screen.
+Saves stay on each device. To move a career, use EXPORT on one device and IMPORT on the other.
 
-# Retro Bowl Ultimate
+## Unofficial fan project
 
-every level of football in one mod. its a fork of the original Retro Bowl Ultimate by TFM, continued by Jaxson Bunch.
+Retro Bowl is owned and developed by New Star Games. This mod is not affiliated with, endorsed by or sponsored by
+New Star Games, the NFL, the NCAA or any team, company or brand named in it, including the sponsors and equipment makers. Deal terms are made up. All trademarks and artwork belong to their owners.
 
-**Play it here: https://rbmod.tech**
-
-Join the Discord: https://discord.gg/yh7SQ77Snf
-
-> [!NOTE]
-> If you fork this repository, please consider giving it a star! It helps support the project. Thank you!
-
-## Features
-- my career: make a player at any position and go from high school to the pros
-- coach mode: coach high school, college or the NFL
-- exhibition: pick any two teams and play
-- FBS, FCS, D2, high school and NFL teams
-- save slots with import and export
-- works on phone and pc, nothing to download
-
-##
-> [!WARNING]
-> **UNOFFICIAL FAN PROJECT**
->
-> Retro Bowl is owned and developed by **New Star Games**.
-> This is an unofficial fan made project and is **not affiliated with,
-> endorsed by, or sponsored by New Star Games**.
->
-> All Retro Bowl trademarks, copyrights, and other intellectual property
-> remain with their respective owners.
-> please dont sue me
-
-## Contributing
-
-Contributions are welcome. Before submitting changes, please read the project's [Contributing Guidelines](CONTRIBUTING.md).
-
-The contributing guidelines cover the expected project structure, UI standards, save data handling, development setup, pull requests, and issue reporting.
-
-## License
-
-The original code and modifications in this repository are licensed under the [MIT License](LICENSE), unless otherwise stated.
-
-The MIT License applies only to material that is actually covered by that license. It does not grant rights to third party trademarks, copyrighted material, game assets, or other intellectual property belonging to their respective owners.
-
-See [LICENSE](LICENSE) for the full license text.
+The code changes are under the [MIT License](LICENSE), which does not cover anyone else's game assets or trademarks.
