@@ -83,6 +83,8 @@
   root.RBC27.hook('s_face_from_set','dynasty/face-scans',function(native){
     return function(inst,other,base,map){
       var generic=native.apply(this,arguments);
+      // LTB: your own player, with his hair, ink and gear.
+      try{var own=root.RBC27CareerLook?.faceSprite?.(inst,map,generic);if(own>=0)return own;}catch(e){console.warn('[LTB] portrait',e);}
       try{return spriteFor(nativeId(map),generic);}catch(_){return generic;}
     };
   });

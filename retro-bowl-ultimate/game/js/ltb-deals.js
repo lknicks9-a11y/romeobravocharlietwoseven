@@ -67,6 +67,7 @@
   var LTB = root.LTB, H = root.RBC27Journey, C = root.RBC27Career, S = root.RBC27CareerSenior, Soc = root.RBC27CareerSocial, B = root.RBC27CareerBuilder;
   if (!LTB || !H || !C || !S || !Soc || !B) return;
   LTB.deals = Deals;
+  var M = root.LTBMoney;
   var ui = H.ui, text = ui.text, box = ui.box, gold = ui.gold, green = ui.green, muted = ui.muted, RED = '#ff9a93', INK = 'var(--j-ink,#211930)', STRIP = 'var(--j-strip,#372a50)';
   function agentOf(s) { var l = LTB.mem(s), a = AGENTS[l.agent] ? l.agent : 'rep'; return a === 'super' && num(s.clout) < AGENTS.super.fame && !l.agentKept ? 'rep' : a; }
   Deals.fee = function (s) { return AGENTS[agentOf(s)].fee; };
@@ -107,8 +108,8 @@
     } else {
       var s1 = t.step, s2 = s1 * 5;
       out += line(t.kind === 'brand' ? 'PAY A JOB' : 'PAY A YEAR', y0, cash(m.pay), step('pay', -s1, s1, 1e7), step('pay', s1, s1, 1e7), ['5', step('pay', -s2, s1, 1e7), step('pay', s2, s1, 1e7)]);
-      if (t.kind === 'school') out += line('SIGNING BONUS', y0 + 36, cash(m.bonus), step('bonus', -1000, 0, 1e6), step('bonus', 1000, 0, 1e6));
-      out += box(190, y0 + 74, 280, 64, INK) + ui.para(t.kind === 'school' ? 'The year is paid in full when each season starts. A bonus is paid once, the day you sign.' : 'You still do the job every week. Two misses end the deal.', 197, y0 + 80, 266, 4, 8, muted, 13);
+      if (t.kind === 'school') out += line('SIGNING BONUS', y0 + 36, cash(m.bonus), step('bonus', -s1, 0, 5e6), step('bonus', s1, 0, 5e6));
+      out += box(190, y0 + 74, 280, 64, INK) + (o.like ? text('YOUR GOING RATE', 197, y0 + 78, 110, 14, 8, muted) + text(M.short(o.like[0]) + ' TO ' + M.short(o.like[1]), 312, y0 + 78, 150, 14, 9, gold, 'right') : '') + ui.para(t.kind === 'school' ? 'Paid in full when each season starts. A bonus is paid once, the day you sign.' : 'You still do the job every week. Two misses end the deal.', 197, y0 + (o.like ? 95 : 80), 266, o.like ? 3 : 4, 8, muted, 13);
     }
     var r = read(t, m), total = pro ? 'TOTAL ' + mil(m.pay * m.years + m.bonus) + ' OVER ' + m.years + (m.years === 1 ? ' YEAR' : ' YEARS') : t.kind === 'school' ? 'YEAR ONE PAYS ' + cash(m.pay + m.bonus) : '';
     out += box(190, 178, 280, 18, STRIP) + text(total, 196, 178, 170, 18, 8, gold) + text(t.last ? 'NO MORE OFFERS' : r || (total ? 'NO READ' : ''), 366, 178, 98, 18, 8, r === 'THEY SAY YES' || r === 'TOO LOW' ? green : r === 'CLOSE' ? gold : r ? RED : muted, 'right');
@@ -117,7 +118,7 @@
       if (said === 'yes') { o.save(t.deal); return; }
       if (said === 'final') H.toast(o.who + ' will not go any further.');
     }, t.last ? 'j-tab' : 'j-primary');
-    return {title: o.title, extra: out, footer: (x.setup ? '' : H.button('AGENT', 150, 237, 70, 29, function () { H.open('agents'); }, 'j-tab')) + text('AGENT: ' + AGENTS[agentOf(x.s)].name, x.setup ? 152 : 224, 237, 246, 29, 8, muted, 'right')};
+    return {title: o.title, extra: out, footer: (x.setup ? '' : H.button('AGENT', 150, 237, 70, 29, function () { H.open('agents'); }, 'j-tab')) + (t.kind === 'school' ? H.button('GOING RATES', x.setup ? 150 : 224, 237, 100, 29, function () { H.open('nilMarket'); }, 'j-tab') : '') + text('AGENT: ' + AGENTS[agentOf(x.s)].name, 330, 237, 140, 29, 8, muted, 'right')};
   });
   H.page('agents', function (x) {
     var out = '', now = agentOf(x.s), l = LTB.mem(x.s);
@@ -132,8 +133,9 @@
 
   // ---- Schools ------------------------------------------------------------------------------
   function schoolDeal(x, base, leverage, info, done) {
-    var t = start({kind: 'school', base: base, leverage: leverage, agent: agentOf(x.s), step: 500, noise: Math.random() * 2 - 1});
-    sit({title: 'NIL TALKS', who: info.name, logo: info.uid, talk: t, first: base, mine: {pay: Math.round(base * 1.15 / 500) * 500, bonus: 0}, save: function (d) { done(d); }, leave: function () { done(null); }});
+    base = Math.max(100, base);
+    var step = M.stepFor(base), t = start({kind: 'school', base: base, leverage: leverage, agent: agentOf(x.s), step: step, noise: Math.random() * 2 - 1}), like = M.range(base);
+    sit({title: 'NIL TALKS', who: info.name, logo: info.uid, talk: t, first: base, like: like, mine: {pay: Math.round(base * 1.15 / step) * step, bonus: 0}, save: function (d) { done(d); }, leave: function () { done(null); }});
   }
   // From the recruiting board, before you sign. h: the high school senior.
   Deals.recruit = function (h, row, st) {
@@ -159,14 +161,30 @@
   function worth(x) {
     var s = x.s, stars = num((root.RBC27CareerOffers.programStars(x.m) || {})[x.m.gmlmyteam_id]) || 2.5, last = s.season && s.season.g >= 4 ? s.season : (s.seasons || []).slice(-1)[0], avg = last ? num(last.rating) / Math.max(1, num(last.g)) : 7;
     var wins = LTB.life.awardBook(s).list.filter(function (e) { return /^YEAR/.test(e.y) && e.r !== 'FINALIST'; }).length;
-    var play = clamp((avg - 7) / 5, -.4, 1), base = S.nil({stars: stars}, {stars: clamp((B.grade(s) - 33) / 10, 1, 5.5)}, C.knobs()) * (1 + .35 * play + Math.min(.6, wins * .08));
-    return {base: Math.max(500, Math.round(base / 500) * 500), leverage: clamp(.35 + play * .4 + num(s.clout) / 250, 0, 1), avg: avg, wins: wins};
+    var play = clamp((avg - 7) / 5, -.4, 1), level = 3;
+    try { level = root.RBC27Conferences.level(Number(C.get(x.m.gmlmyteam, 'conference')), Number(x.m.gmlmyteam_id)); } catch (_) {}
+    var starter = !!last || num((s.season || {}).g) > 0, base = M.player({pos: x.pos, ovr: B.grade(s), program: stars, level: level, starter: starter, extra: .25 * play + Math.min(.5, wins * .06)});
+    // A big recruit is paid for what he will be.
+    if (!(s.seasons || []).length) base = Math.max(base, M.recruit({pos: x.pos, stars: num(s.initialStars || s.stars) || 3, program: stars, level: level, uid: x.m.gmlmyteam_id}));
+    return {base: Math.max(100, M.round(base)), leverage: clamp(.35 + play * .4 + num(s.clout) / 250, 0, 1), avg: avg, wins: wins};
   }
   function myDeal(x) { var name = String(C.get(x.m.gmlmyteam, 'name') || '').toUpperCase() + ' COLLECTIVE'; return {name: name, now: LTB.mem(x.s).nil}; }
   // A school deal: one amount a year for as long as you stay.
-  Deals.signSchool = function (s, name, pay) { if (pay > 0) LTB.mem(s).nil = {brand: name + ' COLLECTIVE', pay: pay, paid: 0}; else delete LTB.mem(s).nil; };
+  Deals.signSchool = function (s, name, pay) { if (pay > 0) LTB.mem(s).nil = {v: 2, brand: name + ' COLLECTIVE', pay: pay, paid: 0}; else delete LTB.mem(s).nil; };
+  // Deals signed before the going rates were real get brought up to them, once.
+  function raise(x) {
+    var d = LTB.mem(x.s).nil;
+    if (!d || d.v || x.pro || x.setup || x.preview) return;
+    d.v = 2;
+    var fair = worth(x).base;
+    if (fair <= d.pay * 1.2) return;
+    if (d.paid === num(x.m.gmlyear)) { Soc.ledger(x.s, fair - num(d.got || d.pay), 'NIL RAISED TO MARKET'); d.got = fair; H.toast('YOUR NIL WENT UP TO ' + M.short(fair) + ' A YEAR'); }
+    if (H.news) H.news(x, 'NIL RAISE', d.brand + ' now pays the going rate: ' + cash(fair) + ' a year.');
+    d.pay = fair;
+  }
   // Pay this year's money once. A raise in the same year pays the difference.
   Deals.payYear = function (x) {
+    raise(x);
     var year = num(x.m.gmlyear), old = !x.pro && (x.s.deals || []).find(function (q) { return / COLLECTIVE$/.test(q.brand); });
     // An older save was paid by the week: pay out what is left and carry on by the year.
     if (old && !x.setup && !x.preview) {
@@ -184,7 +202,7 @@
   H.page('schoolNil', function (x) {
     if (x.preview || x.setup || x.pro) return {title: 'SCHOOL NIL', extra: box(10, 40, 460, 180, INK) + text(x.pro ? 'NIL money ends when you turn pro.' : 'Opens in college.', 20, 118, 440, 24, 9, muted, 'center')};
     var s = x.s, l = LTB.mem(s), d = myDeal(x), v = worth(x), year = num(x.m.gmlyear), used = l.nilYear === year, team = ui.team(x);
-    var out = box(10, 34, 172, 197, INK) + ui.logo(team.uid, 56, 44, 80) + text(d.name, 14, 132, 164, 24, 9, gold, 'center') + text(d.now ? cash(d.now.pay) + ' A YEAR' : 'NO DEAL', 14, 162, 164, 20, 12, d.now ? green : muted, 'center') +
+    var out = box(10, 34, 172, 197, INK) + ui.logo(team.uid, 56, 44, 80) + text(d.name, 14, 132, 164, 24, 9, gold, 'center') + text(d.now ? M.short(d.now.pay) + ' A YEAR' : 'NO DEAL', 14, 162, 164, 20, 12, d.now ? green : muted, 'center') +
       text(d.now ? 'Paid when each season starts.' : 'Ask them for one.', 14, 184, 164, 14, 8, '#fff', 'center');
     out += box(190, 34, 280, 118, INK) + text('WHAT YOU BRING', 198, 38, 264, 14, 8, gold);
     [['OVERALL', B.grade(s)], ['GAME RATING', v.avg.toFixed(1)], ['FAME', Math.round(num(s.clout))], ['AWARDS WON', v.wins], ['GOING RATE', cash(v.base) + ' A YEAR']].forEach(function (r, i) { out += text(r[0], 198, 56 + i * 18, 130, 16, 8, muted) + text(r[1], 330, 56 + i * 18, 132, 16, 9, i === 4 ? green : '#fff', 'right'); });
@@ -193,7 +211,7 @@
       schoolDeal(x, Math.max(v.base, d.now ? d.now.pay : 0), v.leverage, {name: team.name.toUpperCase(), uid: team.uid}, function (deal) {
         if (deal) {
           var got = d.now && d.now.paid === year ? num(d.now.got) : 0;
-          l.nil = {brand: d.name, pay: deal.pay, paid: got ? year : 0, got: Math.max(got, deal.pay)};
+          l.nil = {v: 2, brand: d.name, pay: deal.pay, paid: got ? year : 0, got: Math.max(got, deal.pay)};
           if (got && deal.pay > got) Soc.ledger(s, deal.pay - got, 'NIL RAISE');
           Deals.payYear(x);
           if (deal.bonus) Soc.ledger(s, deal.bonus, 'NIL SIGNING BONUS');
@@ -203,7 +221,23 @@
         H.toast(deal ? 'SIGNED FOR ' + cash(deal.pay) + ' A YEAR' : 'NO NEW DEAL. YOUR OLD ONE STANDS.');
       });
     }, 'j-primary') + H.button('YOUR AGENT', 190, 198, 137, 33, function () { H.open('agents'); }, 'j-tab') + H.button('SPONSORS', 333, 198, 137, 33, function () { H.open('nil'); }, 'j-tab');
-    return {title: 'SCHOOL NIL', extra: out, footer: text('One round of talks each season.', 152, 237, 318, 29, 8, muted, 'right')};
+    return {title: 'SCHOOL NIL', extra: out, footer: H.button('GOING RATES', 150, 237, 110, 29, function () { H.open('nilMarket'); }, 'j-tab') + text('One round of talks each season.', 266, 237, 204, 29, 8, muted, 'right')};
+  });
+  // What the market pays: recruits by stars, starters by position, and you.
+  H.page('nilMarket', function (x) {
+    var pos = B.positions[x.s.position] ? x.s.position : 'QB', out = box(10, 34, 226, 197, INK) + text('RECRUITS   ' + pos, 18, 38, 120, 14, 8, gold) + text('A YEAR', 140, 38, 88, 14, 7, muted, 'right');
+    [[5, 'FIVE STAR'], [4, 'FOUR STAR'], [3, 'THREE STAR'], [2, 'TWO STAR']].forEach(function (r, i) {
+      var top = M.recruit({pos: pos, stars: r[0], rating: r[0] === 5 ? 5 : r[0] + .45, program: 4.8, level: 3, uid: 14}), mid = M.recruit({pos: pos, stars: r[0], rating: r[0] - .3, program: 3.2, level: 3, uid: 14}), y = 56 + i * 21;
+      out += box(14, y, 218, 19, i % 2 ? INK : STRIP) + text(r[1], 20, y, 90, 19, 8) + text(M.short(M.round(mid)) + ' TO ' + M.short(M.round(top)), 108, y, 118, 19, 8, green, 'right');
+    });
+    out += text('BY WHERE YOU PLAY', 18, 144, 210, 14, 8, gold);
+    [['NATIONAL POWER', 4.8], ['TOP 40 PROGRAM', 3.9], ['SMALLER SCHOOL', 2.4]].forEach(function (r, i) { var y = 160 + i * 21; out += box(14, y, 218, 19, i % 2 ? INK : STRIP) + text(r[0], 20, y, 118, 19, 8) + text('x' + M.pockets(r[1], 3), 150, y, 76, 19, 8, '#fff', 'right'); });
+    out += box(244, 34, 226, 197, INK) + text('COLLEGE STARTERS', 252, 38, 130, 14, 8, gold) + text('80 OVR     90 OVR', 368, 38, 94, 14, 7, muted, 'right');
+    ['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'DB', 'S'].forEach(function (p, i) {
+      var y = 54 + i * 19, a = M.player({pos: p, ovr: 80, program: 4, level: 3}), b = M.player({pos: p, ovr: 90, program: 4, level: 3});
+      out += box(248, y, 218, 17, p === pos ? '#225046' : i % 2 ? INK : STRIP) + text(p, 254, y, 40, 17, 8, p === pos ? gold : '#fff') + text(M.short(M.round(a)), 330, y, 62, 17, 8, green, 'right') + text(M.short(M.round(b)), 398, y, 62, 17, 8, green, 'right');
+    });
+    return {title: 'NIL GOING RATES', extra: out, footer: text('Based on 2026 revenue sharing and NIL reporting.', 152, 237, 318, 29, 8, muted, 'right')};
   });
   // Sponsors: the quote is only their first number.
   Deals.brandTalk = function (x, d, name, pay, icon) {

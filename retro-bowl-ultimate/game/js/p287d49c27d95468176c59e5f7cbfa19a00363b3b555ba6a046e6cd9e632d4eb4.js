@@ -51,7 +51,10 @@
   }
   function discover(st,rnd) {
     if(!Array.isArray(st.pool))return [];
-    var seen=new Set(st.rows.map(function(r){return r.uid;})), fresh=[], n=2+Math.floor(rnd()*2);
+    // LTB: colleges scout varsity games, and find fewer underclassmen.
+    var High=root.LTBHigh,few=st.under&&High?High.LOOK[st.hsYear]:0;
+    if(st.unseen)return [];
+    var seen=new Set(st.rows.map(function(r){return r.uid;})), fresh=[], n=few?few-(st.hsYear===0&&rnd()<.5?1:0):2+Math.floor(rnd()*2);
     var stars=clamp(Math.round(st.stars),1,5), levels=LEVELS[stars], state=st.homeState;
     for(var i=0;i<n;i++){
       var all=st.pool.filter(function(r){return !seen.has(r.uid);});
@@ -169,7 +172,7 @@
   // a small fraction of a star. One outlier cannot instantly gain/lose stars.
   function develop(ability,grade){
     var a=clamp(num(ability,3),1,5);
-    var delta=grade>=9?Math.min(.24,(grade-9)*.035):Math.max(-.07,(grade-9)*.012);
+    var delta=grade>=9?Math.min(.1,(grade-9)*.016):Math.max(-.05,(grade-9)*.01); // LTB: four seasons to grow in now
     return clamp(a+delta,1,5);
   }
   function simulateLine(pos,ability,rnd){
@@ -255,11 +258,15 @@
     st.games.push(game);
     var before = st.stars;
     if(st.position){
-      st.ability=develop(st.ability,game.g);st.stars=clamp(Math.round(st.ability),1,5);
+      // LTB: services re-rate a few times a year, not after every game, and
+      // only move a star when you are clearly past the line.
+      st.ability=Math.min(5-num(st.behind,0),develop(st.ability,game.g));
+      var adult=st.ability+num(st.behind,0),now=num(st.stars,3),due=root.LTB?.life?.rankRelease?root.LTB.life.rankRelease(st,k):true;
+      if(due&&Math.abs(adult-now)>.62)st.stars=clamp(now+(adult>now?1:-1),1,5);
     }else st.stars = starsOf(seasonGrade(st));
-    var push = (game.g + (game.win ? 2 : 0) - 9) * k.crSrPerGrade;
+    var push = st.unseen ? 0 : (game.g + (game.win ? 2 : 0) - 9) * k.crSrPerGrade;
     var pool = st.rows.filter(function (r) { return !r.offer || rnd() < 0.5; });
-    var scout = pool.length ? pool[Math.floor(rnd() * pool.length)] : null;
+    var scout = pool.length && !st.unseen ? pool[Math.floor(rnd() * pool.length)] : null;
     st.rows.forEach(function (r) {
       var d = push + (st.stars - before) * 8 + (rnd() * 6 - 3);
       if (r === scout) d += push;
@@ -269,7 +276,9 @@
     var fresh = offers(st, k), walk = walkOns(st, k);
     return {game: game, scout: scout ? scout.name : '', discovered: discovered, fresh: fresh.concat(walk), walkOn: walk.length > 0, starsWas: before, stars: st.stars};
   }
-  function signingDay(st, k) { return st.week >= k.crSrWeeks; }
+  function signingDay(st, k) { return !st.under && st.week >= k.crSrWeeks; }
+  // LTB: a freshman, sophomore or junior season that has been played out.
+  function yearDone(st, k) { return !!st.under && st.week >= k.crSrWeeks; }
   // A verbal commitment is stored separately from signing. It does not
   // consume a week or end recruitment. The player can change commitments
   // until the final signing, and the final grade/NIL are evaluated then.
@@ -297,12 +306,17 @@
 
   // ---- Official visits ------------------------------------------------------
   // The pitch, each 1-5 stars: playing time (you vs their best QB), NIL, prestige, coach stability.
-  function nil(row, st, k) { return Math.round(12 * k.crSrNil * row.stars * (0.5 + st.stars / 5) * (row.nilX || 1) / 500) * 500; } // LTB: a year's pay. nilX is what you talked them into
+  // LTB: a year's pay at today's going rate (js/ltb-money.js). nilX is what you talked them into.
+  function nil(row, st, k) {
+    var M=root.LTBMoney;
+    if(!M)return Math.round(12 * k.crSrNil * row.stars * (0.5 + st.stars / 5) * (row.nilX || 1) / 500) * 500;
+    return M.round(M.recruit({pos:position(st.position),stars:st.stars,rating:st.ability==null?st.stars:num(st.ability,3)+num(st.behind,0),program:row.stars,level:row.level,uid:row.uid})*(row.nilX||1));
+  }
   // Freeze the school's offer at signing. Its roster and your grade may
   // still change before opening day, so projected starts are estimates.
   function projection(row,st,k) {
     var pos=position(st.position), depth=row.depth, slots=root.RBC27CareerBattle?.starters[pos]||1;
-    var mine=num(st.ability,st.stars), players=depth?.players||[];
+    var mine=num(st.ability,st.stars)+num(st.behind,0), players=depth?.players||[];
     var lead=players[0], cls=lead?.className || (lead?.year>=18 ? ['FR','SO','JR','SR'][clamp(lead.year-18,0,3)] : '');
     var ahead=players.filter(function(p){return p.stars>mine;}).length;
     var rank=!depth ? null : 1+(players.length?ahead:Number(depth.stars>mine));
@@ -323,7 +337,7 @@
       gap >= 0.5 ? pos + '1 IS YOURS TO WIN' : gap > -0.5 ? 'OPEN COMPETITION' : 'SIT BEHIND A STAR';
     return {
       'PLAYING TIME': {stars: clamp(Math.round(3 + gap * 1.5), 1, 5), line: projection},
-      NIL: {stars: clamp(Math.round(nil(row, st, k) / k.crSrNil / 12), 1, 5), line: '$' + nil(row, st, k).toLocaleString('en-US') + ' A YEAR'},
+      NIL: {stars: root.LTBMoney?root.LTBMoney.taste(nil(row, st, k),st.stars,position(st.position)):clamp(Math.round(nil(row, st, k) / k.crSrNil / 12), 1, 5), line: '$' + nil(row, st, k).toLocaleString('en-US') + ' A YEAR'},
       PRESTIGE: {stars: clamp(Math.round(row.stars), 1, 5), line: row.stars >= 4.5 ? 'NATIONAL POWER' : row.stars >= 3.5 ? 'CONFERENCE CONTENDER' : row.stars >= 2.5 ? 'BOWL TEAM' : 'BUILDING'},
       'STABLE COACH': {stars: clamp(row.tenure >= 6 ? 5 : row.tenure >= 4 ? 4 : row.tenure >= 2 ? 3 : 2, 1, 5), line: row.tenure <= 1 ? 'NEW COACH' : 'COACH YEAR ' + row.tenure}
     };
@@ -347,7 +361,7 @@
     return {was: was, now: row.interest, pitch: p, fresh: fresh, best: st.wants.filter(function (w) { return p[w].stars >= 4; })[0] || ''};
   }
 
-  var api = {WANTS: WANTS, start: start, week: week, simGame: simGame, seasonGrade: seasonGrade, signingDay: signingDay, walkOns: walkOns,
+  var api = {WANTS: WANTS, start: start, week: week, simGame: simGame, seasonGrade: seasonGrade, signingDay: signingDay, yearDone: yearDone, walkOns: walkOns,
     projection:projection, pitch: pitch, match: match, visit: visit, nil: nil, discover:discover, localChance:localChance, committed:committed, commit:commit, canSign:canSign,
     positions:POSITIONS.slice(),positionId:function(p){return POS_ID[position(p)];},depthAt:depthAt,isDefense:isDefense,statLine:statLine,performance:performance,develop:develop,simulateLine:simulateLine,lineText:lineText,totals:totals};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

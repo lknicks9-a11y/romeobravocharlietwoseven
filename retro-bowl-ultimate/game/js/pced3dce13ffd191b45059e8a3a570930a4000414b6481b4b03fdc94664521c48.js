@@ -861,10 +861,13 @@
     ['NATIONAL MOTORS','Lead a launch',160000,10,65,65,2],
     ['CHAMPION SPORTS','Run a camp',350000,12,85,75,2]
   ];
-  function brand(c) { return (c.pro ? endorsements : brands)[c.id]; }
+  // LTB: js/ltb-brands.js has the real companies. Deals signed before that
+  // (no v) still finish on their old terms.
+  var LB = root.LTBBrands;
+  function brand(c) { return c.v ? LB.rows({pro:c.pro})[c.id] : (c.pro ? endorsements : brands)[c.id]; }
   // Keep the original terms if a college deal carries over into the pros.
   function catalog(x,d) {
-    return (x.pro ? endorsements : brands).map((b,i) => {
+    return (LB ? LB.rows(x) : x.pro ? endorsements : brands).map((b,i) => {
       var signed = deal(d,i);
       return signed ? brand(signed) : b;
     });
@@ -872,18 +875,20 @@
   var sponsor = 0;
   function quote(s,d,row) {
     if (d.haggle && d.haggle.n === row[0]) return d.haggle.pay; // LTB: the price you talked them up to
+    if (row.b) return LB.quote(H.context() || {s,pro:null,m:{}},d,row.b);
     var scale = root.RBC27Career && root.RBC27Career.knobs && root.RBC27Career.knobs().crNilPayScale;
     return Math.round(row[2] * (Number.isFinite(scale) ? scale : 1) * (1 + Math.min(.5,d.fans/30000)));
   }
   function offer(x,d,i) {
     var b = catalog(x,d)[i], s = x.s;
     if (x.setup && !x.preview) return 'Opens in college';
+    if (b.b) return LB.offer(x,d,b.b);
     if (d.contracts.length >= 2) return 'Two active deals max';
     if ((s.clout || 0) < b[4] || d.rep < b[5]) return 'Need ' + b[4] + ' fame, ' + b[5] + ' reputation';
     return '';
   }
-  function deal(d,i) { return d.contracts.find(c => c.id === i); }
-  page('nil',(x,d,s) => panel(x.pro ? 'ENDORSEMENTS' : 'NIL DEALS','FAME ' + Math.round(s.clout || 0) + ' / REP ' + d.rep + ' / ' + d.contracts.length + ' OF 2 SIGNED',
+  function deal(d,i) { return d.contracts.find(c => c.id === i && !!c.v === !!LB); }
+  page('nil',(x,d,s) => panel(x.pro ? 'ENDORSEMENTS' : 'NIL DEALS','FAME ' + Math.round(s.clout || 0) + ' / REP ' + d.rep + ' / ' + d.contracts.length + ' OF ' + (LB ? LB.LIMIT : 2) + ' SIGNED',
     catalog(x,d).map((b,i) => {
       var c = deal(d,i);
       var status = c ? (c.done ? 'Delivered' : 'Due / ' + b[6] + ' time') + ' / ' + cash(c.pay) + ' x ' + c.left :
@@ -908,10 +913,11 @@
     ] : [
       item('SIGN DEAL',lock || b[1] + ' every week',() => {
         if (deal(d,i) || offer(x,d,i)) return;
-        d.contracts.push({id:i,pro:!!x.pro,pay,left:b[3],done:false,misses:0});
+        d.contracts.push({id:i,pro:!!x.pro,pay,left:b[3],done:false,misses:0,...(LB?{v:2}:{})});
+        var got = b.b ? LB.signed(x,b.b) : [];
         note(d,b[0],cash(pay) + ' per appearance. First due this week!');
         if (H.news) H.news(x,'SIGNED WITH ' + b[0],cash(pay) + ' per appearance for ' + b[3] + ' weeks.');
-        done('Signed / first appearance due');
+        done(got.length ? 'SIGNED   NEW GEAR: ' + got.join(', ') : 'Signed / first appearance due');
       },!!lock)
     ]).concat([
       reading('TERMS','Miss twice and lose the deal',b[1] + ' once each week. Your first appearance is due immediately. Miss a week and lose that payment and 7 reputation. Two misses end the deal.'),
@@ -1270,8 +1276,11 @@
       if (s.romance.harmony <= 10) signoff(s,d);
     } else if (d.partner) signoff(s,d);
     d.tick++; d.used = {};
+    // LTB: a deal from before the real companies has no screen any more, so your agent delivers it.
+    if (LB) d.contracts.forEach(c => { if (!c.v && !c.done) { effect(x,{money:c.pay},brand(c)[0]); c.done = true; } });
     d.contracts = d.contracts.filter(c => {
-      var name = brand(c)[0];
+      var name = brand(c)[0], perk = brand(c).b;
+      if (perk && c.done) effect(x,perk.perk,name); // LTB: what the brand does for you
       if (!c.done) {
         c.misses++; effect(x,{rep:-7,stress:5});
         note(d,name,'Missed appearance. No pay and -7 reputation.');

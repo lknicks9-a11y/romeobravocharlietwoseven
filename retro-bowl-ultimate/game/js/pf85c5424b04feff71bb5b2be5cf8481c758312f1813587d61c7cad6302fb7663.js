@@ -16,11 +16,13 @@
     'low-socks': {name:'BLACK ANKLE SOCKS', price:125, slot:'socks', rgb:[.10,.10,.10]},
   };
   // 'mask' is the saved visor slot. The team always owns the facemask.
-  var uniforms={sleeves:null,cleats:'Cleats',mask:null,socks:'Socks',gloves:null,towel:null,helmet:null};
+  // LTB: js/ltb-gear.js holds the items and paints them.
+  var uniforms={sleeves:null,elbow:null,wrist:null,gloves:null,mouth:null,face:null,mask:null,extra:null,towel:null,legs:null,cleats:'Cleats',socks:'Socks'};
   var palette=[null,[245,245,245],[31,31,40],[238,174,50],[207,47,42]];
   var gloves=palette.map(c=>c&&c.map(v=>v/255));
 
   function wardrobe(state) {
+    root?.LTBGear?.migrate(state); // gear from before styles replaced colours
     var source = state.gear || {};
     var owned = [...new Set(Array.isArray(source.owned) ?
       source.owned.filter(function (id) { return Object.hasOwn(items, id); }) : [])];
@@ -29,7 +31,7 @@
       var id = source.equipped?.[slot];
       if (owned.includes(id) && items[id].slot === slot) equipped[slot] = id;
     });
-    return {owned:owned, equipped:equipped};
+    return {owned:owned, equipped:equipped, tint:Object.assign({},source.tint)};
   }
   function change(state, id) {
     if (!Object.hasOwn(items, id)) return null;
@@ -126,23 +128,20 @@
       if (C.onlineBusy?.() || (!practice && !hs && !C.coachPosition() && !C.active()) || !match?.mine(inst,c)) return result;
       var state=practice || (hs?.stage==='game'?hs:C.state());
       var equipped=state?.gear?.equipped;
-      var glove=gloves[practice?practice.gloves:state?.journey?.build?.look?.gloves];
       var hair=root.LTB?.fieldHair(state);
-      var tat=equipped?.sleeves?null:root.LTB?.style?.fieldTat(state);
-      if (!equipped&&!glove&&!hair&&!tat) return result;
-      var inks=glove?{gloves:glove}:null;
+      var tat=root.LTB?.style?.fieldTat(state);
+      if (!equipped&&!hair&&!tat) return result;
+      var inks=null;
       if(hair)(inks||(inks={}))[hair.part]=hair.rgb.map(v=>v/255);
       if(tat)(inks||(inks={}))[tat.part]=tat.rgb.map(v=>v/255);
-      Object.keys(uniforms).forEach(function (slot) {
+      // Shoes and socks take their main colour here, so they are right in every
+      // pose. Everything else is painted after the sprite (js/ltb-style.js).
+      ['cleats','socks'].forEach(function (slot) {
         var id=equipped?.[slot], item=items[id];
-        if (item?.slot!==slot||slot==='helmet') return; // js/ltb-style.js draws helmets
-        if(!uniforms[slot]){
-          if(!inks)inks={};
-          inks[slot]=item.rgb;
-          return;
-        }
-        root.shader_set_uniform_f(root.global['gmlreplace'+uniforms[slot]],...item.rgb);
-        if(id==='high-socks'||item.high)root.shader_set_uniform_f(root.global.gmlreplaceSocks_b,...item.rgb);
+        if (item?.slot!==slot||!root.LTBGear) return;
+        var ink=root.LTBGear.inkOf(id,state.gear.tint?.[slot],root.LTB.style.kitOf(inst))[0].map(v=>v/255);
+        root.shader_set_uniform_f(root.global['gmlreplace'+uniforms[slot]],...ink);
+        if(slot==='socks'&&!item.from)root.shader_set_uniform_f(root.global.gmlreplaceSocks_b,...ink);
       });
       if(inks)pending={inst:inst,inks:inks};
       return result;

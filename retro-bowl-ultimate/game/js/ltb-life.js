@@ -169,8 +169,6 @@
     var table = {};
     D.INJURIES.forEach(function (v, i) { table[i] = v.weight; });
     var v = D.INJURIES[drawFrom(table, pick)], weeks = v.low + Math.floor(length * (v.high - v.low + 1));
-    // A better helmet turns some concussions into nothing.
-    if (/CONCUSSION/.test(v.name) && LTB.style && LTB.style.safe && Math.random() < LTB.style.safe(s)) return null;
     if (l.injury && l.injury.weeks >= weeks) { l.injury.weeks++; return null; }
     l.injury = {name: v.name, weeks: weeks, total: weeks, fresh: true};
     (l.injuries = l.injuries || []).unshift({name: v.name, weeks: weeks});
@@ -232,9 +230,25 @@
     var at = clamp((a - low) / (high - low), 0, 1) * .55 + clamp((num(ovr) - 58) / 32, 0, 1) * .25 + clamp((num(avg) - 5) / 9, 0, 1) * .2;
     return Math.round((lo + (hi - lo) * at) * 10000) / 10000;
   }
+  // ---- When rankings move
+  // Real services (247Sports, Rivals, ESPN) re-rank a class a few times a
+  // cycle, not every week: after sophomore year, before, in the middle of and
+  // after junior year, then the same three times as a senior, the last one
+  // being final. Between those nothing changes, and one good month cannot
+  // undo three years of film.
+  var RELEASES = [[1, 10], [2, 0], [2, 5], [2, 10], [3, 0], [3, 5], [3, 10]];
+  // How many lists are out by this point: 0 is not ranked yet.
+  function release(year, week, last) { return RELEASES.filter(function (r) { return year > r[0] || year === r[0] && week >= (r[1] === 10 ? last || 10 : r[1]); }).length; }
+  // A new list keeps most of the old opinion, and moves you only so far.
+  var KEEP = .6, STEP = [0, .02, .02, .016, .012, .012, .009, .009];
+  function rerate(old, now, n) { var to = old * KEEP + now * (1 - KEEP), most = STEP[Math.min(n, STEP.length - 1)]; return Math.round(clamp(to, old - most, old + most) * 10000) / 10000; }
+  // Three services, each with its own eye. The composite is their average.
+  function services(seed, comp) { var a = bell(seed + 's1') * .004, b = bell(seed + 's2') * .004; return [a, b, -a - b].map(function (v) { return Math.round(clamp(comp + v, .7, .9999) * 10000) / 10000; }); }
   var CLASS = 300, classes = {key: '', list: []};
-  function classList(seed, week, schools) {
-    var key = [seed, week, (schools || []).length].join();
+  // n: which release this is (other recruits move then too). week: how many have committed.
+  function classList(seed, n, schools, week) {
+    week = week == null ? n : week;
+    var key = [seed, n, week, (schools || []).length].join();
     if (classes.key === key) return classes.list;
     var used = {}, list = [];
     for (var i = 0; i < CLASS; i++) {
@@ -244,7 +258,7 @@
         if (!used[name]) break;
       }
       used[name] = 1;
-      var comp = clamp(compFor(i + 1) + .006 * bell(id + 'rise') * week / 10 * (i < 30 ? .35 : 1) + .0005 * bell(id + 'w' + week), .86, .9999);
+      var comp = clamp(compFor(i + 1) + .004 * bell(id + 'rise') * n / 7 * (i < 30 ? .3 : 1), .86, .9999);
       list.push({n: name, pos: drawFrom(D.POSITIONS, noise(id + 'p')), st: drawFrom(D.STATES, noise(id + 's')), comp: Math.round(comp * 10000) / 10000,
         to: schools && schools.length && noise(id + 'c') < week / 11 * .85 ? schools[Math.floor(Math.pow(noise(id + 't'), 1.6) * schools.length)] : ''});
     }
@@ -279,7 +293,7 @@
   }
   function legacyPoints(s) {
     var book = s && LTB.mem(s).aw;
-    return book ? Math.min(60, Math.round(sum(book.list, function (e) { return e.r === 'FINALIST' || e.y === 'SENIOR' || !D.AWARDS[e.a] ? 0 : D.AWARDS[e.a][1]; }) / 2)) : 0;
+    return book ? Math.min(60, Math.round(sum(book.list, function (e) { return e.r === 'FINALIST' || /^(FRESHMAN|SOPHOMORE|JUNIOR|SENIOR)$/.test(e.y) || !D.AWARDS[e.a] ? 0 : D.AWARDS[e.a][1]; }) / 2)) : 0;
   }
   // Scouts read the headlines too: up to 12 points of draft grade.
   function draftBoost(s) {
@@ -541,15 +555,41 @@
 
   // ---- High school: rank, injuries and honors each week --------------------------------------
   function recruiting(h) {
-    var l = LTB.mem(h), rec = l.rec || (l.rec = {seed: Math.floor(Math.random() * 1e9), hist: []});
+    var l = LTB.mem(h), rec = l.rec || (l.rec = {seed: Math.floor(Math.random() * 1e9), hist: []}), High = root.LTBHigh;
     var st = root.RBC27CareerRecruit && root.RBC27CareerRecruit.state(), games = st && st.games || [], week = st ? num(st.week) : 0;
+    var year = st && st.hsYear != null ? st.hsYear : High ? High.of(h).year : 3, weeks = (h.schedule || []).length || 10, n = release(year, week, weeks);
     var avg = games.length ? sum(games, function (g) { return g.g; }) / games.length : 8;
     var schools = st ? (st.pool || []).concat(st.rows || []).filter(function (r) { return r.level > 0 && r.stars >= 3.5; }).sort(function (a, b) { return b.stars - a.stars || a.uid - b.uid; }).map(function (r) { return r.name; }).slice(0, 40) : [];
-    var state = h.school && h.school.stateCode || '', list = classList(rec.seed, week, schools), pos = B.positions[h.position] ? h.position : 'QB';
-    var rank = recruitRank(list, composite(st && st.ability || h.ability || h.stars, B.grade(h), avg), pos, state);
-    return {rec: rec, rank: rank, list: list, week: week, avg: avg, state: state, pos: pos, games: games.length};
+    var state = h.school && h.school.stateCode || '', pos = B.positions[h.position] ? h.position : 'QB';
+    // Scouts rate the player he will be, not the boy he is.
+    var behind = num(st && st.behind), star = clamp(Math.round(num(st && st.stars || h.stars) || 3), 1, 5), adult = clamp(num(st && st.ability || h.ability || h.stars) + behind, star - .49, star + .49);
+    if (n && rec.n !== n) {
+      var target = composite(adult, B.grade(h) + behind * 10, avg), comp = rec.n && rec.comp ? rerate(rec.comp, target, n) : target;
+      rec.comp = clamp(comp, D.STARS[star], D.STARS[star + 1] - (star < 5 ? .0002 : 0));
+      rec.n = n; rec.fresh = true;
+    }
+    var list = classList(rec.seed, n, schools, year === 3 ? week : year === 2 ? week / 4 : 0), rank = recruitRank(list, rec.comp || composite(adult, B.grade(h) + behind * 10, avg), pos, state);
+    rank.wait = !n;
+    if (n && rec.fresh) {
+      delete rec.fresh;
+      rec.hist = rec.hist.filter(function (v) { return v[0] < 100 ? false : v[0] !== 100 + n; }).concat([[100 + n, rank.nat, rank.pos, rank.st, rank.comp]]).slice(-8);
+    }
+    var next = RELEASES.find(function (r) { return year < r[0] || year === r[0] && week < (r[1] === 10 ? weeks : r[1]); });
+    return {rec: rec, rank: rank, list: list, week: week, avg: avg, state: state, pos: pos, games: games.length, n: n, year: year,
+      next: next ? (next[0] === year ? 'WEEK ' + (next[1] === 10 ? weeks : next[1]) : next[1] === 10 ? 'END OF ' + ['FR', 'SO', 'JR', 'SR'][next[0]] + ' YEAR' : ['FR', 'SO', 'JR', 'SR'][next[0]] + ' YEAR') : 'FINAL'};
   }
   Life.recruiting = recruiting;
+  Life.services = services;
+  // Is a new list out this week? (S.week asks before it moves a star.)
+  Life.rankRelease = function (st, k) { var y = st.hsYear == null ? 3 : st.hsYear, w = num(st.week), last = num(k && k.crSrWeeks) || 10; return release(y, w, last) > release(y, w - 1, last); };
+  // An underclassman's season ends: honors for varsity players.
+  Life.highSeason = function (h, st) {
+    var High = root.LTBHigh, a = High.of(h), book = awardBook(h), key = 'hs' + a.year;
+    if (a.squad < 2 || book.done[key]) return;
+    book.done[key] = 1;
+    var r = recruiting(h), keep = ['allregion', 'allstate', 'maxpreps'];
+    collect({s: h, setup: true, j: h.journey, m: C.master(), p: null}, schoolAwards(r.rank, r.avg, r.pos, r.games).filter(function (v) { return keep.indexOf(v) >= 0; }).map(function (v) { return {a: v, r: 'WON', d: ''}; }), High.CLASS[a.year], 'hs');
+  };
   var weekly = S.week;
   S.week = function (st, k) {
     var report = weekly.apply(this, arguments), h = root.global && root.global.rbCareerHS;
@@ -557,8 +597,7 @@
       heal(h, Math.random());
       injure(h, Math.random(), Math.random(), Math.random());
       var r = recruiting(h), book = awardBook(h);
-      r.rec.hist = r.rec.hist.filter(function (v) { return v[0] !== r.week; }).concat([[r.week, r.rank.nat, r.rank.pos, r.rank.st, r.rank.comp]]).slice(-14);
-      if (st.week >= num(k && k.crSrWeeks) && !book.done.hs) {
+      if (!st.under && st.week >= num(k && k.crSrWeeks) && !book.done.hs) {
         book.done.hs = 1;
         r.rec.final = r.rank; r.rec.state = r.state;
         collect({s: h, setup: true, j: h.journey, m: C.master(), p: null}, schoolAwards(r.rank, r.avg, r.pos, r.games).map(function (a) { return {a: a, r: 'WON', d: ''}; }), 'SENIOR', 'hs');
@@ -783,7 +822,7 @@
       if (uid < 32 || uid === me) continue;
       (root.rb_dynasty_from_team(t) || []).forEach(function (p) {
         if (!p || p.age < 20 || !GROUP[p.pos]) return;
-        var g = GROUP[p.pos], made = p.stats && g !== 'OL' && g !== 'K' ? production(p.pos, p.stats) / GOOD[g] : 0;
+        var g = GROUP[p.pos], made = p.stats && g !== 'OL' && g !== 'K' ? production(p.pos, p.stats) / GOOD[g] * Math.min(1, num(x.m.gmlweek) / 12) : 0;
         rows.push({n: p.name, pos: p.pos, uid: uid, score: num(p.stars) * 8 + (num(p.rbSpeed) + num(p.rbStrength) + num(p.rbSkill) * 1.6 + num(p.rbStamina) * .5) * .9 + Math.min(1.3, made) * 9 + ({QB: 5, DL: 2, OL: 2, WR: 1, DB: 1, K: -25}[g] || 0) + 3 * noise(p.id)});
       });
     }
@@ -791,26 +830,35 @@
     boards = {key: key, rows: rows.slice(0, 224)};
     return boards.rows;
   }
+  // Teams stack their boards slowly: a week moves you at most about half a round.
+  function boardSpot(x, target) {
+    if (x.preview) return target;
+    var l = LTB.mem(x.s), key = num(x.m.gmlyear) * 100 + num(x.m.gmlweek), b = l.spot;
+    if (!b || !b.at) return (l.spot = {key: key, at: target}).at;
+    if (b.key !== key) { b.at = Math.max(1, Math.round(b.at + clamp((target - b.at) * .3, -16, 16))); b.key = key; }
+    return b.at;
+  }
   H.page('rankings', function (x) {
     var s = x.s, f = H.frame(), l = LTB.mem(s), ratings = B.ratings(s), rec = l.rec, out, tab, rows, view;
     function move(now, before) { return before == null || before === now ? ['--', muted] : before > now ? ['UP ' + (before - now), green] : ['DOWN ' + (now - before), RED]; }
     if (x.setup) {
       var r = recruiting(s), k = r.rank, hist = r.rec.hist, last = hist.length > 1 ? hist[hist.length - 2] : null, m = move(k.nat, last && last[1]);
       tab = f.tab || 0;
-      out = card(x, starRow(k.stars, 66, 69) + text('COMPOSITE', 16, 88, 60, 12, 7, muted) + text(k.comp.toFixed(4), 78, 88, 64, 12, 9, green, 'right') + tile('NATIONAL', '#' + k.nat, 14, 103, 130, gold) + tile(r.pos, '#' + k.pos, 14, 136, 63) +
-        tile(r.state || 'STATE', '#' + k.st, 81, 136, 63) + text('THIS WEEK: ' + m[0], 14, 168, 130, 12, 7, m[1], 'center'), ratings) + L.tabs(['NATIONAL', r.pos, r.state || 'STATE'], 152, 33, 318, {get tab() { return tab; }, set tab(v) { f.tab = v; f.page = null; }});
+      out = card(x, starRow(k.stars, 66, 69) + text('COMPOSITE', 16, 88, 60, 12, 7, muted) + text(k.wait ? '--' : k.comp.toFixed(4), 78, 88, 64, 12, 9, green, 'right') + tile('NATIONAL', k.wait ? 'NOT RANKED' : '#' + k.nat, 14, 103, 130, gold) + tile(r.pos, k.wait ? '--' : '#' + k.pos, 14, 136, 63) +
+        tile(r.state || 'STATE', k.wait ? '--' : '#' + k.st, 81, 136, 63) + text(k.wait ? 'FIRST LIST: ' + r.next : (r.next === 'FINAL' ? 'FINAL' : 'NEXT: ' + r.next) + '   ' + (m[0] === '--' ? 'NO CHANGE' : m[0]), 14, 168, 130, 12, 7, k.wait ? gold : m[1], 'center'), ratings) + L.tabs(['NATIONAL', r.pos, r.state || 'STATE'], 152, 33, 318, {get tab() { return tab; }, set tab(v) { f.tab = v; f.page = null; }});
       var mine = {n: fullName(x), pos: r.pos, st: r.state, comp: k.comp, to: '', me: true}, st = root.RBC27CareerRecruit.state(), pledged = st && S.committed(st);
       if (pledged) mine.to = pledged.name;
       var all = r.list.filter(function (p) { return tab === 0 || (tab === 1 ? p.pos === r.pos : p.st === r.state); });
-      if (k.nat <= CLASS) all = all.concat(mine).sort(function (a, b) { return b.comp - a.comp || (a.me ? -1 : 1); });
+      if (k.nat <= CLASS && !k.wait) all = all.concat(mine).sort(function (a, b) { return b.comp - a.comp || (a.me ? -1 : 1); });
       rows = all.map(function (p, i) { return {me: p.me, cells: ['#' + (i + 1), p.n, p.pos, p.st, starsFor(p.comp) + '*', p.comp.toFixed(4), p.to || '--']}; });
-      view = list(rows, f, [['#', 154, 26], ['PLAYER', 182, 92], ['POS', 276, 22], ['ST', 300, 18], ['', 320, 16], ['RATING', 338, 40], ['COMMITTED', 382, 86]], 'YOU ARE #' + [k.nat, k.pos, k.st][tab]);
+      view = list(rows, f, [['#', 154, 26], ['PLAYER', 182, 92], ['POS', 276, 22], ['ST', 300, 18], ['', 320, 16], ['RATING', 338, 40], ['COMMITTED', 382, 86]], k.wait ? 'You are not ranked yet' : 'YOU ARE #' + [k.nat, k.pos, k.st][tab]);
+      if (!k.wait) out += '';
       return {title: 'RECRUITING RANKINGS', extra: out + view.html, footer: view.foot};
     }
     if (x.pro) {
       var id = x.pro.player && x.pro.player.id, players = x.preview ? [] : proPlayers().filter(function (p) { return p.pos !== 'P' && p.pos !== 'K'; }).map(function (p) {
         var g = GROUP[p.pos], games = Math.max(1, num(p.s.games)), made = g && g !== 'OL' ? production(p.pos, p.s) / GOOD[g] * 17 / games : .8;
-        return Object.assign(p, {score: p.ovr + clamp((made - .8) * 4, -2, 4)});
+        return Object.assign(p, {score: p.ovr + clamp((made - .8) * 4, -2, 4) * Math.min(1, games / 9)});
       }).sort(function (a, b) { return b.score - a.score; });
       var place = players.findIndex(function (p) { return p.id === id; }) + 1, same = players.filter(function (p) { return GROUP[p.pos] === GROUP[x.pos]; }), spot = same.findIndex(function (p) { return p.id === id; }) + 1;
       tab = f.tab || 0;
@@ -820,7 +868,7 @@
       view = list(rows, f, [['#', 156, 30], ['PLAYER', 190, 120], ['POS', 314, 30], ['RATING', 346, 52], ['AGE', 402, 30]], tab ? spot && 'YOU ARE #' + spot : place && 'YOU ARE #' + place);
       return {title: 'NFL RANKINGS', extra: out + view.html, footer: view.foot};
     }
-    var scout = guard('scouting', function () { return H.scouting(x); }) || {score: 50, round: 'UDFA'}, rank = Math.max(1, Math.round((92 - scout.score) / 5 * 32)), board = x.preview ? [] : guard('draft board', function () { return draftBoard(x); }) || [], old = rec && rec.final;
+    var scout = guard('scouting', function () { return H.scouting(x); }) || {score: 50, round: 'UDFA'}, rank = boardSpot(x, Math.max(1, Math.round((92 - scout.score) / 5 * 32))), board = x.preview ? [] : guard('draft board', function () { return draftBoard(x); }) || [], old = rec && rec.final;
     tab = f.tab || 0;
     out = card(x, (old ? starRow(old.stars, 66, 69) : '') + tile('DRAFT RANK', rank <= 224 ? '#' + rank : 'UNRANKED', 14, 88, 130, gold) + tile('PROJECTION', scout.round, 14, 121, 130, green) +
       text(old ? 'HS: #' + old.nat + ' NATL   #' + old.pos + ' ' + x.pos : 'NO RECRUITING RECORD', 14, 156, 130, 13, 7, muted, 'center'), ratings) + L.tabs(['NFL DRAFT BOARD', x.pos + ' PROSPECTS'], 152, 33, 318, {get tab() { return tab; }, set tab(v) { f.tab = v; f.page = null; }});

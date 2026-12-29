@@ -227,10 +227,15 @@
       // from the clean regular slot, not any unrelated atlas sprite.
       var cx=Math.round((left.x+left.w+right.x)/2);
       var cy=left.y+Math.floor(left.h/2);
-      if(geometry.bowlRow!==undefined){
-        var dy=geometry.bowlRow-geometry.firstRow;
-        ctx.drawImage(ctx.canvas,cx-70,cy-42,140,84,cx-70,cy+dy-42,140,84);
-      }
+      // LTB: every row can have marks (midfield and both 25s). Lay the same
+      // turf from ten yards over on top before the school's logo goes down.
+      if(!geometry.clean)geometry.rows.forEach(function(row){
+        var y0=row-geometry.firstRow+left.y;
+        ctx.drawImage(ctx.canvas,cx-136,y0+52,72,66,cx-36,y0+52,72,66);
+        [-250,250].forEach(function(far){[0,left.h-26].forEach(function(y){
+          ctx.drawImage(ctx.canvas,cx+far-Math.sign(far)*-100-14,y0+y,28,26,cx+far-14,y0+y,28,26);
+        });});
+      });
       geometry.rows.forEach(function(row){
         var offset=row-geometry.firstRow;
         var l={x:left.x,y:left.y+offset,w:left.w,h:left.h};

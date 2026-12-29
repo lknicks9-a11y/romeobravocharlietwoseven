@@ -225,6 +225,7 @@
       p.hspeed = Number(p.hspeed) * KEEP;
       p.vspeed = Number(p.vspeed) * KEEP;
       fieldText(p, 'TRUCKED!');
+      p.rbTruckWins = (p.rbTruckWins || 0) + 1; // LTB: badge pop-up
       try { root.gml_Script_s_sound_tackle(p, p); root.gml_Script_s_sound_audience_catch(p, p); } catch (_) {}
       stats.wins++;
     } else {

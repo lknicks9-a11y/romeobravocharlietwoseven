@@ -66,6 +66,8 @@
   function ratings(s) {
     var b=build(s), pos=posOf(s), r={}, keys=physical.concat(mental,skills(pos));
     var base=33+10*Math.min(5,Math.max(1,Number(s.ability)||Number(s.stars)||3));
+    // LTB: drop re-rates you against a tougher level (js/ltb-career.js moveUp).
+    base-=Number(b.drop)||0;
     var changes=role(s)[1].split(' ');
     var mass=clamp((b.weight-sizes[pos][1])/20,-5,5);
     var height=clamp((b.height-sizes[pos][0])/2,-4,4);
@@ -500,16 +502,16 @@
         traits.forEach(function(row){build(s).traits[row[0]]=true;});
       }),
       grant('FULL LOCKER','Unlock gear and six outfit presets',function(s){
-        var G=root.RBC27CareerGear,L=root.RBC27CareerLook;
+        var G=root.RBC27CareerGear,L=root.RBC27CareerLook,T=root.LTBGear.TINTS;
         s.gear={owned:Object.keys(G.items),equipped:{}};
         for(var i=0;i<6;i++){
           var selected=i;
           Object.keys(G.items).forEach(function(id){
             var key=G.items[id].slot;
             var options=s.gear.owned.filter(function(k){return G.items[k].slot===key;});
-            s.gear.equipped[key]=options[selected%options.length];
+            s.gear.equipped[key]=options[selected*3%options.length];
+            (s.gear.tint=s.gear.tint||{})[key]=T[(selected+key.length)%T.length][0];
           });
-          L.defaults(s).gloves=i%5;
           L.profile(s,i,true);
         }
         L.profile(s,0,false);
@@ -535,7 +537,7 @@
     var p=ctx.player,x=profile(p,ctx.cont);
     if(p.rbCareerBuild)p.rbCareerBuild=null;
     if(!x)return;
-    var b=build(x.s), r=dayRatings(x), power=knob('crBuildBoost')/100;
+    var b=build(x.s), r=dayRatings(x), power=root.LTB?.play?0:knob('crBuildBoost')/100; // js/ltb-play.js applies every rating
     if(b.body)p.gmlbody_type=b.body;
     if(!root.RBC27CareerStart?.practice?.())b.away=Number(ctx.cont.gmlhuman_team)===0;
     function scale(v){return 1+power*(v-65)/35;}

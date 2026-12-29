@@ -236,7 +236,7 @@
       }
       var holderId=id(holder);
       var carrierBefore=diveTarget(p,live,holderId);
-      var gems = root.RBC27RecruitGems, showGem = gems && gems.hasLiveGems(), opponent;
+      var gems = root.RBC27RecruitGems, showGem = gems && gems.hasLiveGems() || !!(root.LTB && root.LTB.play && root.LTB.play.live()), opponent;
       if (showGem && target && target !== -4) {
         try { opponent = root.GetWithArray(target)[0]; } catch (_) {}
       }

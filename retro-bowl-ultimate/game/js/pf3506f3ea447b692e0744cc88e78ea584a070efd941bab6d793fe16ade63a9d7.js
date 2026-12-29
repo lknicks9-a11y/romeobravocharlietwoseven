@@ -393,7 +393,7 @@
     if (id === 'calendar') {
       const jobs=d.contracts.filter(c=>!c.done), head=dating?3:2;
       let out = body(8,32,189,201,week)+small(x.time+' FREE BLOCKS',18,57,167,14)+
-        fit(x.setup?'SENIOR SEASON':jobs.length?jobs.length+' SPONSOR JOBS':'NO JOBS DUE',18,81,169,16,jobs.length?gold:green);
+        fit(x.setup?(root.LTBHigh?.title(x.s)||'SENIOR SEASON'):jobs.length?jobs.length+' SPONSOR JOBS':'NO JOBS DUE',18,81,169,16,jobs.length?gold:green);
       for(let i=0;i<head;i++) out+=choice(rows[i],15,101+i*43,175,39);
       out+=B(202,32,270,201,pane)+fit('OPTIONAL PLANS',211,37,246,16,gold);
       const opts=choices(rows.slice(head),209,58,256,id,4,39);
@@ -500,17 +500,19 @@
     }
     const logoNames = ['ball','fans','gamepad_any','spanner','jacket','cup'];
     if (id==='nil') {
-      const page=last('nil',rows,6);
+      // LTB: what you can sign comes first, best paid on top, then the closest ones; NFL-only brands stay hidden in college.
+      const order=root.LTBBrands?a.catalog.map((b,i)=>[i,a.deal(d,i)?0:a.offer(x,d,i)?2:1]).filter(v=>!a.catalog[v[0]].hide).sort((p,q)=>p[1]-q[1]||(p[1]===1?a.quote(s,d,a.catalog[q[0]])-a.quote(s,d,a.catalog[p[0]]):p[0]-q[0])).map(v=>v[0]).concat(rows.slice(a.catalog.length).map((_,n)=>a.catalog.length+n)):rows.map((_,n)=>n);
+      const page=last('nil',order.map(i=>rows[i]),6);
       let out=B(8,32,464,26,dark)+fit('FAME '+Math.round(s.clout||0),18,36,108,17)+
-        fit('REP '+d.rep,131,36,114,17,green)+right(d.contracts.length+' / 2 SIGNED',247,36,213,17,8,gold);
+        fit('REP '+d.rep,131,36,114,17,green)+right(d.contracts.length+' / '+(root.LTBBrands?.LIMIT||2)+' SIGNED',247,36,213,17,8,gold);
       page.slice.forEach((row,n) => {
-        const i=page.offset+n,b=a.catalog[i],auto=!b?s.deals[i-a.catalog.length]:null;
+        const i=order[page.offset+n],b=a.catalog[i],auto=!b?s.deals[i-a.catalog.length]:null;
         const c=a.deal(d,i), lock=!c&&!auto&&a.offer(x,d,i);
         const pay=auto?.pay??c?.pay??a.quote(s,d,b), weeks=auto?.weeks??c?.left??b[3];
         const status=auto?'AUTO':c?c.done?'PAID':'DUE':lock?'LOCKED':'OPEN';
         const detail=auto?'Agent handles appearances':lock?lock:b[1]+' / '+b[6]+' time';
         out+=tile(row,8+n%2*235,62+Math.floor(n/2)*58,229,55,
-          sprite(logoNames[i]||'credit',4,7,19)+fit(row.label,26,3,149,16)+right(status,176,3,46,16,7,lock?red:c?gold:green)+
+          (b?.b?root.LTBBrands.tile(b.b,4,5,22):sprite(logoNames[i]||'credit',4,7,19))+fit(row.label,30,3,145,16)+right(status,176,3,46,16,7,lock?red:c?gold:green)+
           small(rate(pay)+' x '+weeks+'  /  '+cash(pay*weeks),33,19,188,16,gold)+small(detail,9,36,210,14),c?'j-selected':lock?'j-flat':'j-tab');
       });
       return screen(deals,out,(x.pro||x.setup||!root.LTB?.deals?'':btn('SCHOOL NIL',148,237,70,28,()=>H.open('schoolNil')))+page.controls(x.pro||x.setup?196:220,237)+financeNav('BANKING','banking'));
@@ -518,15 +520,17 @@
     if (id==='contract') {
       const i=a.sponsor,b=a.catalog[i],c=a.deal(d,i),lock=!c&&a.offer(x,d,i);
       const pay=c?c.pay:a.quote(s,d,b),weeks=c?c.left:b[3];
-      let out=B(8,32,197,201,dark)+sprite(logoNames[i],82,45,47)+center(b[0],16,105,181,19,10,gold)+
+      const LB=b.b&&root.LTBBrands,gear=LB?b.b.gear.map(k=>root.RBC27CareerGear.items[k]?.name).filter(Boolean):[];
+      let out=B(8,32,197,201,dark)+(LB?LB.tile(b.b,78,44,54):sprite(logoNames[i],82,45,47))+center(b[0],16,105,181,19,10,gold)+
         center(rate(pay),16,130,181,19,10)+center(weeks+' WEEKS  /  '+cash(pay*weeks),16,153,181,16,8,green)+
-        center(c?'SIGNED':lock?'LOCKED':'AVAILABLE',16,194,181,20,9,lock?red:gold)+
+        (LB?center(b.b.words,14,170,185,13,7,'#fff')+center(gear.length?'UNLOCKS  '+gear.join(', '):'WEEKLY PERK ONLY',14,184,185,24,7,gear.length?gold:muted):'')+
+        center(c?'SIGNED':lock?'LOCKED':'AVAILABLE',16,212,181,16,9,lock?red:gold)+
         body(210,32,262,201,'WEEKLY COMMITMENT')+
         fit(b[1],221,60,240,17)+small(b[6]+' time / first job due on signing',221,80,241,15)+
         fit('FAME '+Math.round(s.clout||0)+' / '+b[4],221,107,112,16)+fit('REP '+d.rep+' / '+b[5],339,107,120,16)+
-        small(c?'MISSES  '+c.misses+' / 2':'Two misses end the deal',221,131,240,16,gold)+
+        small(c?'MISSES  '+c.misses+' / 2':LB?'Perk: '+Object.keys(b.b.perk).map(k=>(b.b.perk[k]>0?'+':'')+b.b.perk[k]+' '+({belief:'confidence',clout:'fame',rep:'reputation'}[k]||k)).join(', ')+' each week you deliver':'Two misses end the deal',221,131,240,16,gold)+
         fit(lock || (c&&c.done?'Paid this week':c&&x.time<b[6]?'Not enough free time':rows[0].detail),221,154,241,16,lock?red:green)+
-        (!c&&!lock&&root.LTB?.deals?btn(d.haggle?.n===b[0]?'BEST PRICE':'NEGOTIATE',220,186,118,36,d.haggle?.n===b[0]?null:()=>root.LTB.deals.brandTalk(x,d,b[0],pay,logoNames[i]))+act(rows[0],343,186,119,36,'j-primary',rows[0].label):
+        (!c&&!lock&&root.LTB?.deals?btn(d.haggle?.n===b[0]?'BEST PRICE':'NEGOTIATE',220,186,118,36,d.haggle?.n===b[0]?null:()=>root.LTB.deals.brandTalk(x,d,b[0],pay,logoNames[i]||'credit'))+act(rows[0],343,186,119,36,'j-primary',rows[0].label):
         act(rows[0],220,186,242,36,'j-primary',c&&c.done?'DELIVERED':rows[0].label));
       return screen(deals,out,(c?act(rows[1],154,237,124,28):'')+
         act(rows[rows.length-2],282,237,85,28)+act(rows[rows.length-1],371,237,99,28));

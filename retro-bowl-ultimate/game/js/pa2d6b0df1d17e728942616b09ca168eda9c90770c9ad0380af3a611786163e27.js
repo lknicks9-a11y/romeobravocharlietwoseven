@@ -343,6 +343,21 @@
       return pending.then(image => ({row, image}));
     }));
   }
+  // LTB: the high school field on its own, one strip per field row. The shared
+  // atlas is the college field with the RBC marks still painted on it.
+  let highSchoolTurf = null;
+  function loadHighSchoolTurf() {
+    if (!highSchoolTurf) highSchoolTurf = downloadFieldAtlas(HIGH_SCHOOL_ATLAS).then(image => {
+      const strips = document.createElement('canvas');
+      strips.width = FIELD_TILE_WIDTH + 3; strips.height = FIELD_TILE_HEIGHT * OVERLAY_FIELD_ROWS.length;
+      const c = strips.getContext('2d');
+      // The bowl row has college lettering too: use the regular field there.
+      OVERLAY_FIELD_ROWS.forEach((row, i) => c.drawImage(image, 0, row === CHAMPIONSHIP_FIELD_ROW ? FIRST_FIELD_ROW : row, strips.width, FIELD_TILE_HEIGHT,
+        0, i * FIELD_TILE_HEIGHT, strips.width, FIELD_TILE_HEIGHT));
+      return strips;
+    }).catch(error => { highSchoolTurf = null; console.warn('[Field] High school turf unavailable, cleaning the shared field', error); return null; });
+    return highSchoolTurf;
+  }
   function sharedGenericAtlas() {
     // The runner's texture page 2 contains the same pixels as _basic.png.
     // Uploads only change the GPU copy. Reuse the source Image instead of
@@ -690,7 +705,7 @@
       preparedAtlas = null;
       releaseCompositionBuffers();
       const art = window.RBC27HighSchoolFields;
-      const generated = () => Promise.allSettled([fetchAtlas(HIGH_SCHOOL_ATLAS),art.ready()]);
+      const generated = () => Promise.allSettled([fetchAtlas(HIGH_SCHOOL_ATLAS),art.ready(),loadHighSchoolTurf()]);
       lastPregamePromise = art.replacement(hs).then(async file => {
         if (file) {
           try { await fetchAtlas(file,true); return [{status:'fulfilled'}]; }
@@ -1378,12 +1393,13 @@
           console.warn('[Field] High-school replacement failed; generating '+team.name);
         }
         if (activeKey === key) return;
-        const [base] = await Promise.all([fetchAtlas(HIGH_SCHOOL_ATLAS),art.ready()]);
+        const [base,,turf] = await Promise.all([fetchAtlas(HIGH_SCHOOL_ATLAS),art.ready(),loadHighSchoolTurf()]);
         if (request !== latestRequest) return;
         const composed = reusableAtlas();
         const ctx = resetAtlas(composed,base);
         // Bowl-style geometry, preserving the existing surrounding atlas art.
-        art.decorate(ctx,team,{left:LEFT_ENDZONE,right:RIGHT_ENDZONE,
+        if (turf) OVERLAY_FIELD_ROWS.forEach((row,i) => ctx.drawImage(turf,0,i*FIELD_TILE_HEIGHT,turf.width,FIELD_TILE_HEIGHT,0,row,turf.width,FIELD_TILE_HEIGHT));
+        art.decorate(ctx,team,{left:LEFT_ENDZONE,clean:!!turf,right:RIGHT_ENDZONE,
           firstRow:FIRST_FIELD_ROW,bowlRow:CHAMPIONSHIP_FIELD_ROW,rows:OVERLAY_FIELD_ROWS});
         uploadAtlas(composed, weatherLayers);
         activeKey = key;

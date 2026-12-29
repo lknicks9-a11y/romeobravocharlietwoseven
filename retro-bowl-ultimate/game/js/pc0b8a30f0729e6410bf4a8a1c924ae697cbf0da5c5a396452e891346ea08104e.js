@@ -54,7 +54,9 @@
 
   var screen = null, o = null, st = null, pick = -1, page = 0, view = 'board', report = null, seen = null, note = '', confirmRow=null, confirmReturn='board', transitioning=false;
   function esc(v) { return UI.esc(String(v == null ? '' : v)); }
-  function k() { var knobs=C.knobs(); if(o && o.schedule && o.schedule.length)knobs.crSrWeeks=o.schedule.length; return knobs; }
+  function k() { var knobs=C.knobs(); if(o && o.schedule && o.schedule.length)knobs.crSrWeeks=o.schedule.length;
+    if(st&&st.under&&root.LTBHigh)knobs.crSrOfferAt+=root.LTBHigh.OFFER[st.hsYear]; // LTB: harder to get offers young
+    return knobs; }
   function starsOf(g) { return root.RBC27CareerStart ? root.RBC27CareerStart.stars(g, k()) : Math.max(1, Math.min(5, Math.round(g / 3))); }
   function letter(g) { return root.RBC27CareerStart ? root.RBC27CareerStart.letterGrade(g) : ''; }
 
@@ -182,14 +184,20 @@
       else return signWith(chosen);
     } else if (name === 'sim') {
       if (S.signingDay(st, k())) note = 'SIGNING DAY. PICK ONE OF YOUR OFFERS.';
-      else { report = S.week(st, k(), starsOf); report.opp = opponent(st.week); page=Math.max(0,Math.floor((st.rows.length-1)/6));pick=-1; }
+      else if (S.yearDone(st, k())) note = 'THE SEASON IS OVER.';
+      else { st.unseen=root.LTBHigh&&root.LTBHigh.of(o.h).squad<2?1:0; report = S.week(st, k(), starsOf); report.opp = opponent(st.week); page=Math.max(0,Math.floor((st.rows.length-1)/6));pick=-1; }
     } else if (name === 'play') {
       if (S.signingDay(st, k())) note = 'SIGNING DAY. PICK ONE OF YOUR OFFERS.';
+      else if (S.yearDone(st, k())) note = 'THE SEASON IS OVER.';
       else if (root.RBC27CareerStart) {
         close();
         if (root.RBC27CareerStart.playWeek(st.week + 1)) return;
         screen.style.display = 'flex'; note = 'COULDN\'T START THE GAME. TRY SIM.';
       }
+    } else if (name === 'nextYear' && S.yearDone(st, k())) {
+      note = root.LTB.highYear(o.h, st, k());
+      o.first = st.first = null; o.h.stats = null; o.h.week = 0;
+      report = null; pick = -1; page = 0;
     } else if (name === 'back') view = 'board';
     draw();
   }
@@ -292,6 +300,7 @@
     lines.push(esc(S.lineText(g)));
     if (!report) { lines.push(offers); return lines; }
     if (report.discovered && report.discovered.length) lines.push('<span class="rbc-ui-gold">+'+report.discovered.length+' NEW SCHOOLS</span>');
+    if (report.up) lines.push('<span class="rbc-ui-good">CALLED UP TO ' + esc(report.up) + '</span>');
     if (report.walkOn) lines.push('<span class="rbc-ui-gold">WALK-ON SPOTS OPEN</span>');
     else if (report.fresh.length) lines.push('<span class="rbc-ui-good">+' + report.fresh.length + (report.fresh.length === 1 ? ' OFFER: ' + esc(report.fresh[0]) : ' NEW OFFERS') + '</span>');
     if (report.stars !== report.starsWas) lines.push('<span class="' + (report.stars > report.starsWas ? 'rbc-ui-good' : 'rbc-ui-bad') + '">NOW A ' + report.stars + '-STAR</span>');
@@ -299,7 +308,7 @@
     return lines;
   }
   function scheduleStrip(sign) {
-    var n = Math.max(1, (o.schedule || []).length), w = 444 / n, h = frame(14, 32, 452, 42, 'SENIOR SEASON');
+    var n = Math.max(1, (o.schedule || []).length), w = 444 / n, h = frame(14, 32, 452, 42, root.LTBHigh?root.LTBHigh.title(o.h):'SENIOR SEASON');
     var played = games();
     for (var i = 0; i < n; i++) {
       var x = 18 + i * w, g = played[i], next = !sign && i === st.week;
@@ -321,7 +330,8 @@
     page=Math.max(0,Math.min(pages-1,page));
     let h=b(9,80,336,145,ink)+t('SCHOOL',15,81,98,15,8,muted)+t('OFFER',135,81,53,15,8,muted)+
       t('DEPTH',204,81,52,15,8,muted)+t('FIT',260,81,33,15,8,muted)+t('NIL/YR',292,81,48,15,8,muted,'right');
-    if(!st.rows.length)h+=t('Play to get noticed by schools.',17,135,316,19,9,muted,'center');
+    const hs=root.LTBHigh?.of(o.h),low=hs&&hs.squad<2;
+    if(!st.rows.length)h+=t(low?'Colleges only watch varsity games.':'Play to get noticed by schools.',17,125,316,19,9,muted,'center')+(low?t('Play well to get called up.',17,143,316,17,8,gold,'center'):'');
     st.rows.slice(page*6,page*6+6).forEach((r,i)=>{
       const y=97+i*21,index=page*6+i,sel=index===pick,p=S.projection(r,st,kk);
       const tag=r===chosen?'COMMIT':r.walkOn?'WALK-ON':r.offer?'OFFER':r.stars-st.stars>kk.crSrReach?'DREAM':'WATCH';
@@ -330,7 +340,7 @@
         logo(r.uid,14,y+1,18)+t(r.name,36,y,95,20,8,sel?gold:'#fff')+
         t(tag,135,y,63,15,8,r===chosen?gold:r.offer?mint:muted)+bar(135,y+15,55,3,r.interest,100,r.offer?mint:gold)+
         t(p.position+(p.rank||'?'),204,y,49,20,8,p.role==='STARTER'?mint:'#fff')+t(p.fit,260,y,29,20)+
-        t('$'+(p.nil/1000).toFixed(1)+'K',291,y,49,20,8,gold,'right');
+        t(short(p.nil),291,y,49,20,8,gold,'right');
     });
     h+=b(350,80,121,145,ink);
     if(row){
@@ -339,14 +349,17 @@
         t(p.role,355,113,111,14,8,mint,'center')+t('START '+p.eta,355,128,111,14,8,'#fff','center')+
         t(p.pledge,355,143,111,14,8,gold,'center')+
         t('INTEREST '+row.interest+(row.visited?'':'   '+st.visitsLeft+' VISITS'),355,158,111,12,8,muted,'center')+
-        (row.offer&&!row.walkOn&&root.LTB?.deals?UI.button(row.talked?'$'+(S.nil(row,st,kk)/1000).toFixed(1)+'K AGREED':'TALK MONEY',{cls:row.talked?'rbc-ui-off':'rbc-ui-pick',attrs:{'data-act':'nilTalk',style:at(354,172,113,19)}}):
+        (row.offer&&!row.walkOn&&root.LTB?.deals?UI.button(row.talked?short(S.nil(row,st,kk))+' AGREED':'TALK MONEY',{cls:row.talked?'rbc-ui-off':'rbc-ui-pick',attrs:{'data-act':'nilTalk',style:at(354,172,113,19)}}):
           t(row.visited?'VISITED':'NO OFFER YET',355,175,111,13,8,muted,'center'));
     }else if(report&&st.week){
       h+=t(st.stars+' STAR   '+st.position,356,84,109,15,8,gold,'center');
       weekLines().slice(0,4).forEach((line,i)=>{
         h+=text(352,101+i*13,117,line,'sr-s sr-c'+(line.indexOf('sr-result-score')>=0?' sr-result':''),'text-align:center;justify-content:center');
       });
-      h+=t('VISITS LEFT '+st.visitsLeft,356,176,109,12,7,muted,'center')+rankLink(155);
+      h+=low?t('COACH\'S EYE  '+hs.eye,356,157,109,13,7,muted,'center')+bar(361,172,99,6,hs.eye,100,mint)+t('NEXT: '+root.LTBHigh.SQUAD[hs.squad+1],353,180,115,12,7,gold,'center'):t('VISITS LEFT '+st.visitsLeft,356,176,109,12,7,muted,'center')+rankLink(155);
+    }else if(low){
+      h+=t(root.LTBHigh.SQUAD[hs.squad],353,86,115,16,9,gold,'center')+t('COACH\'S EYE',356,108,109,14,8,muted,'center')+bar(361,126,99,7,hs.eye,100,mint)+
+        t(hs.eye+' / 100',356,137,109,14,8,'#fff','center')+t('NEXT: '+root.LTBHigh.SQUAD[hs.squad+1],353,155,115,14,8,gold,'center')+t('Good games fill it.',353,171,115,14,7,muted,'center');
     }else{
       h+=t('YOUR STOCK',356,84,109,16,8,gold,'center')+t(st.stars+' STAR   '+st.position,356,102,109,15,8,'#fff','center')+
         t(st.rows.filter(r=>r.offer).length+' OFFERS',356,119,109,15,8,mint,'center')+
@@ -361,16 +374,17 @@
     }
     return h;
   }
+  function short(n){return n>=1e6?'$'+(n/1e6).toFixed(n>=1e7?1:2)+'M':n>=1e5?'$'+Math.round(n/1000)+'K':n>=1000?'$'+(n/1000).toFixed(n%1000?1:0)+'K':'$'+n;}
   // LTB: your national rank, a tap away from the full list.
   function rankLink(y){
     try{
       const r=root.LTB.life.recruiting(o.h).rank;
-      return UI.button('#'+r.nat+' NATIONAL',{cls:'rbc-ui-pick',attrs:{'data-act':'rankings',style:at(354,y,113,16)+';font-size:'+gp(8)}});
+      return UI.button(r.wait?'NOT RANKED YET':'#'+r.nat+' NATIONAL',{cls:'rbc-ui-pick',attrs:{'data-act':'rankings',style:at(354,y,113,16)+';font-size:'+gp(8)}});
     }catch(_){return '';}
   }
   function boardView() {
     var kk = k(), sign = S.signingDay(st, kk), h = '';
-    h += UI.header(o.h.school ? esc(o.h.school.name.toUpperCase()) : 'LINCOLN HS', {right: sign ? 'SIGNING DAY' : 'WK ' + (st.week + 1)});
+    h += UI.header(o.h.school ? esc(o.h.school.name.toUpperCase()) : 'LINCOLN HS', {right: sign ? 'SIGNING DAY' : S.yearDone(st, kk) ? 'SEASON OVER' : 'WK ' + (st.week + 1)});
     h += C.fullAllowed()&&root.RBC27Journey?.ids?.().includes('social') ?
       UI.button(record()+'  PHONE',{attrs:{'data-act':'phone',style:at(5,4,92,22)}}) :
       '<div class="rbc-ui-panel rbc-ui-pill" style="left:' + gp(8) + '">' + record() + '</div>';
@@ -420,7 +434,8 @@
     h += UI.button('COMMIT', {cls: !row || !row.offer || row===chosen ? 'rbc-ui-off' : '', attrs: {'data-act': 'commit', style: at(136,232,72,30)}});
     if(full)h += UI.button('PLAYER', {attrs: {'data-act': 'player', style: at(211,232,72,30)}});
     if(sign)h+=UI.button('SIGN &amp; CONTINUE',{cls:!S.canSign(st,kk)?'rbc-ui-off':full?'rbc-ui-pick':'',attrs:{'data-act':'sign',style:at(full?286:250,232,full?186:222,30)}});
-    if (!sign) {
+    if (S.yearDone(st, kk)) h += UI.button('START ' + root.LTBHigh.CLASS[st.hsYear + 1] + ' YEAR &#9656;', {cls: 'rbc-ui-pick', attrs: {'data-act': 'nextYear', style: at(full?286:250,232,full?186:222,30)}});
+    else if (!sign) {
       h += UI.button('SIM', {attrs: {'data-act': 'sim', style: at(full?286:250,232,full?50:72,30)}});
       h += UI.button('PLAY WK ' + (st.week + 1) + ' &#9656;', {cls:full?'rbc-ui-pick':'',attrs: {'data-act': 'play', style: at(full?339:328,232,full?133:144,30)}});
     }
@@ -500,7 +515,7 @@
     }
     h+=frame(60,65,360,140,old?'CHANGE COMMITMENT':'VERBAL COMMITMENT');
     h+='<div class="sr-confirm-school" style="'+at(78,80,324,44)+'">COMMIT TO '+name+'?</div>';
-    h+=text(74,135,332,S.signingDay(st,k())?'SIGN WHEN READY.':'KEEP PLAYING YOUR SENIOR SEASON.','sr-s','text-align:center');
+    h+=text(74,135,332,S.signingDay(st,k())?'SIGN WHEN READY.':'KEEP PLAYING YOUR SEASON.','sr-s','text-align:center');
     h+=UI.button('CANCEL',{attrs:{'data-act':'cancelCommit',style:at(86,158,146,30)}});
     h+=UI.button('CONFIRM',{attrs:{'data-act':'confirmCommit',style:at(248,158,146,30)}});
     return h+'</div>';
@@ -554,6 +569,7 @@
       stars: opts.h.stars, prior: opts.prior, schools: opts.schools, discover:opts.discover,homeState:opts.homeState,position:opts.h.position||'QB'}, k());
     if (opts.st && opts.st.first) o.first = opts.st.first;
     st.first = o.first;
+    if(!opts.st&&root.LTB?.highBegin)root.LTB.highBegin(o.h,st,k()); // LTB: the class year you picked
     if(!st.position){st.position=opts.h.position||'QB';st.ability=st.stars;}
     S.walkOns(st, k()); // a season picked up on Signing Day with no offers
     build();
@@ -571,6 +587,8 @@
   // Back from a week you played (career-start.js graded it like the opener).
   function played(h) {
     if (!st) return;
+    // LTB: colleges see varsity games only.
+    st.unseen=root.LTBHigh&&root.LTBHigh.of(h).squad<2?1:0;
     var s = h.stats || {}, bonus = s.us > s.them ? 2 : s.us === s.them ? 1 : 0;
     report = S.week(st,k(),starsOf,null,Object.assign({},s,{position:st.position||'QB',g:Number.isFinite(s.g)?s.g:(Number(h.grade)||0)-bonus,win:s.us>s.them}));
     report.opp = opponent(st.week);

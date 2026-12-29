@@ -13,14 +13,24 @@
   var CLASS = ['FRESHMAN', 'SOPHOMORE', 'JUNIOR', 'SENIOR'];
   // Skill points, badge points and player level for each start.
   // The rest of an older player's edge is a slightly higher base rating.
-  var KIT = {hs: [[60, 2, 1]], college: [[70, 3, 2], [90, 4, 3], [110, 5, 4], [130, 6, 5]], nfl: [[150, 8, 6]]}, GROWN = .15;
+  var High = node ? require('./ltb-high.js') : root.LTBHigh;
+  var KIT = {hs: High.KIT, college: [[70, 1, 2], [90, 2, 3], [110, 3, 4], [130, 4, 5]], nfl: [[150, 6, 6]]};
+  // Overall before skill points, by recruit stars: a true freshman at a college, a rookie in the NFL.
+  var RATED = {college: [0, 50, 56, 62, 68, 73], nfl: [0, 57, 61, 66, 71, 76]}, YEARLY = 3.5;
   function mode(s) { return KIT[s.start] ? s.start : 'hs'; }
   function kit(s) { var list = KIT[mode(s)]; return list[Math.max(0, Math.min(list.length - 1, Number(s.year) || 0))]; }
   // The class year the player is in: freshman 0 to senior 3.
-  function years(s) { return mode(s) === 'nfl' ? 3 : mode(s) === 'college' ? Math.max(0, Math.min(3, Number(s.year) || 0)) : 0; }
-  // Three years older is worth about half a star.
-  function sync(s) { if (mode(s) === 'hs') { if (s.grown) { delete s.ability; delete s.grown; } } else { s.ability = Math.min(5, (Number(s.stars) || 3) + GROWN * years(s)); s.grown = 1; } }
-  var Start = {CLASS: CLASS, sync: sync, KIT: KIT, mode: mode, kit: kit, years: years};
+  function years(s) { return mode(s) === 'nfl' ? 3 : Math.max(0, Math.min(3, Number(s.year) || 0)); }
+  // Where a new player's ratings start: young in high school, on the college or NFL scale after that.
+  function sync(s) {
+    var m = mode(s), stars = Math.max(1, Math.min(5, Number(s.stars) || 3)), y = years(s), b;
+    s.journey = s.journey || {}; b = s.journey.build = s.journey.build || {};
+    b.level = m;
+    if (m === 'hs') { s.ability = Math.max(1, stars - High.BEHIND[y]); b.drop = 0; return; }
+    s.ability = stars;
+    b.drop = 33 + 10 * stars - RATED[m][stars] - (m === 'college' ? YEARLY * y : 0);
+  }
+  var Start = {RATED: RATED, CLASS: CLASS, sync: sync, KIT: KIT, mode: mode, kit: kit, years: years};
   if (node) { module.exports = Start; return; }
 
   var LTB = root.LTB, H = root.RBC27Journey, C = root.RBC27Career, UI = root.RBC27UI, R = root.RBC27, S = root.RBC27CareerSenior;
@@ -30,11 +40,11 @@
 
   // Give back what was spent, then swap the old start's points for the new one's.
   function apply(s) {
-    var l = LTB.mem(s), k = kit(s), old = l.kit || [60, 2, 1], d;
+    var l = LTB.mem(s), k = kit(s), old = l.kit || [60, 1, 1], d;
     if (String(old) === String(k)) return;
     LTB.refund(s);
     sync(s);
-    l.floor = mode(s) === 'nfl' || years(s) >= 2 ? 1 : 0; // starts as a contributor
+    l.floor = mode(s) === 'nfl' || mode(s) === 'college' && years(s) >= 2 ? 1 : 0; // starts as a contributor
     d = root.RBC27CareerDevelopment.progress(s);
     d.points = Math.max(0, d.points - old[0] + k[0]);
     s.development = d;
@@ -47,7 +57,7 @@
   }
   function setMode(s, m) {
     s.start = m;
-    if (m === 'college' && s.year == null) s.year = 0;
+    if (m !== 'nfl' && s.year == null) s.year = 0;
     apply(s);
   }
 
@@ -97,7 +107,7 @@
 
   // ---- Screens -------------------------------------------------------------------------
   var CARDS = [
-    ['hs', 'HIGH SCHOOL', 'Senior season, recruiting and Signing Day', 'Start from zero', 'star'],
+    ['hs', 'HIGH SCHOOL', 'Freshman to senior year, then Signing Day', 'Work up from JV to varsity', 'star'],
     ['college', 'COLLEGE', 'Pick any school and your class year', 'Fight for the depth chart', 'cup'],
     ['nfl', 'NFL', 'Go straight to draft night', 'Pick your team or let the draft decide', 'helmet']];
   H.page('startStage', function (x) {
@@ -107,9 +117,21 @@
       out += H.button(ui.cell((c[4] === 'helmet' ? ui.keyed('helmet', 53, 12, 44) : ui.sprite(c[4], 53, 12, 44)) + text(c[1], 6, 64, 138, 20, 12, on ? gold : '#fff', 'center') +
         text(c[2], 8, 88, 134, 26, 8, '#fff', 'center') + text(c[3], 8, 118, 134, 24, 7, muted, 'center') +
         text((k === top ? k[0] : k[0] + ' TO ' + top[0]) + ' SKILL POINTS', 6, 146, 138, 14, 8, green, 'center')),
-      l, 62, 150, 166, function () { setMode(s, c[0]); H.open('builder'); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': c[1]});
+      l, 62, 150, 166, function () { setMode(s, c[0]); if (c[0] === 'hs') s.picked = 1; H.open(c[0] === 'hs' ? 'startHigh' : 'builder'); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': c[1]});
     });
     return {title: 'NEW CAREER', extra: out, back: H.cancelSetup, footer: H.button('CANCEL', 51, 237, 78, 29, H.cancelSetup, 'j-flat')};
+  });
+  var ABOUT = ['Freshman team. Lowest rating, most time to grow.', 'JV. A year older and a step closer.', 'JV or varsity. Colleges start calling.', 'Varsity. One season to earn your offers.'];
+  H.page('startHigh', function (x) {
+    var s = x.s, y = years(s), name = s.school && s.school.name, squad = High.squadFor(y, root.RBC27CareerBuilder.grade(s));
+    var out = text('WHAT YEAR ARE YOU?', 10, 35, 460, 18, 10, gold, 'center');
+    CLASS.forEach(function (n, i) {
+      out += H.button(ui.cell(text(n, 4, 6, 105, 16, 10, y === i ? gold : '#fff', 'center') + text('AGE ' + (14 + i), 4, 24, 105, 12, 7, muted, 'center') + ui.para(ABOUT[i], 7, 42, 99, 4, 7, '#fff', 11) + text(High.KIT[i][0] + ' SKILL POINTS', 4, 91, 105, 12, 7, green, 'center')),
+        10 + 116 * i, 56, 113, 110, function () { s.year = i; apply(s); }, y === i ? 'j-selected' : 'j-tab', true, {'aria-label': n});
+    });
+    out += box(10, 172, 228, 58, INK) + text('YOU START ON', 18, 176, 100, 13, 7, muted) + text(High.SQUAD[squad], 18, 190, 212, 18, 11, gold) + text(squad < 2 ? 'Good games get you called up.' : 'Colleges are watching.', 18, 211, 212, 13, 7, '#fff') +
+      box(242, 172, 228, 58, INK) + text(name ? name.toUpperCase() : 'NO SCHOOL YET', 250, 176, 212, 16, 9, name ? '#fff' : muted, 'center') + H.button(name ? 'CHANGE SCHOOL' : 'PICK YOUR SCHOOL', 256, 196, 200, 29, function () { H.chooseSchool(); }, name ? 'j-tab' : 'j-primary');
+    return {title: 'HIGH SCHOOL', extra: out, back: function () { H.home('startStage'); }, footer: H.button('NEXT: YOUR PLAYER', 290, 237, 180, 29, function () { H.open('builder'); }, 'j-primary')};
   });
   H.page('startPlace', function (x) {
     var s = x.s, pro = mode(s) === 'nfl', c = fresh(x), o = c && c.offer, club = pro && s.club >= 0 ? root.RBC27Franchise.club(s.club) : null, out = '';
@@ -129,7 +151,7 @@
       out += box(214, 34, 256, 70, INK) + text('CLASS YEAR', 222, 37, 240, 14, 8, gold);
       CLASS.forEach(function (n, i) { out += H.button(n, 220 + 123 * (i % 2), 53 + 25 * Math.floor(i / 2), 120, 23, function () { s.year = i; apply(s); }, years(s) === i ? 'j-selected' : 'j-tab'); });
       out += box(214, 109, 256, 122, INK) + text(o ? 'THE OFFER' : 'PICK A SCHOOL TO SEE THE OFFER', 222, 112, 240, 14, 8, gold);
-      if (o) [['DEPTH CHART', o.position + (o.rank || '?') + '   ' + o.role], ['NOW IN YOUR SPOT', o.veteran || 'OPEN'], ['PROMISE', o.pledge], ['NIL A YEAR', '$' + (c.nil || o.nil).toLocaleString('en-US')], ['SKILL POINTS', kit(s)[0] + '']].forEach(function (r, i) {
+      if (o) [['DEPTH CHART', o.position + (o.rank || '?') + '   ' + o.role], ['NOW IN YOUR SPOT', o.veteran || 'OPEN'], ['PROMISE', o.pledge], ['NIL A YEAR', root.LTBMoney.short(c.nil || o.nil)], ['SKILL POINTS', kit(s)[0] + '']].forEach(function (r, i) {
         out += text(r[0], 222, 130 + i * 15, 104, 14, 8, muted) + text(r[1], 328, 130 + i * 15, 134, 14, 8, i === 3 ? green : '#fff', 'right');
       });
       if (o && LTB.deals) out += H.button('NEGOTIATE NIL', 222, 206, 240, 22, function () { LTB.deals.schoolTalk(x, c); }, 'j-tab');
@@ -139,11 +161,11 @@
   Start.ready = function (s) { return mode(s) === 'hs' ? !!s.school : !!s.college; };
   Start.label = function (s) {
     var m = mode(s);
-    if (m === 'hs') return s.school && s.school.name || 'HIGH SCHOOL';
+    if (m === 'hs') return s.school ? ['FR', 'SO', 'JR', 'SR'][years(s)] + ' ' + s.school.name : 'HIGH SCHOOL';
     if (m === 'college') return s.college ? s.college.name : 'PICK SCHOOL';
     return s.club >= 0 ? root.RBC27Franchise.club(s.club).mascot : s.college ? 'NFL DRAFT' : 'NFL TEAM';
   };
-  Start.choose = function (s) { if (mode(s) === 'hs') H.chooseSchool(); else H.open('startPlace'); };
+  Start.choose = function (s) { H.open(mode(s) === 'hs' ? 'startHigh' : 'startPlace'); };
 
   // ---- Beginning the career ------------------------------------------------------------
   // Sign without a high school season: the same commitment Signing Day makes.
@@ -181,6 +203,11 @@
     if (!ctx || !ctx.playerCareer) return;
     var m = ctx.master, s = C.state(m), p = C.player(m), j = s && s.journey, st = j && j.start;
     if (!p) return;
+    // From high school: the same player against college players. A college start was made on that scale.
+    if (!st) {
+      var step = LTB.moveUp(s, 'college');
+      if (step) { s.journey.build.level = 'college'; root.RBC27CareerBuilder.sync(s, m, p); if (H.news && H.context()) try { H.news(H.context(), 'WELCOME TO COLLEGE', 'A ' + step.from + ' in high school is a ' + step.to + ' against college players. Everyone here was the best on his team.'); } catch (_) {} C.save(s, m); }
+    }
     // The signing bonus a school agreed to is paid on day one.
     var bonus = (st && st.bonus) || (j && j.nilBonus) || 0;
     if (bonus && root.RBC27CareerSocial && root.RBC27CareerSocial.ledger) { root.RBC27CareerSocial.ledger(s, bonus, 'NIL SIGNING BONUS'); delete j.nilBonus; if (st) st.bonus = 0; }

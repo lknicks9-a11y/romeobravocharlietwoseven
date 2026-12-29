@@ -1,10 +1,9 @@
-/* LTB Retro Bowl Mod: tattoos and helmets.
+/* LTB Retro Bowl Mod: tattoos, and gear on the field.
  *
  * Tattoos are ink on the player's own skin pixels: arms and neck on the
  * portrait, arms on the field (a sleeve covers them, as it would).
- * Helmets are drawn from curves: a shell lit from above, the face opening, an
- * ear hole, a chin strap and each model's own cage and panel lines. A safer
- * one means fewer concussions. */
+ * Gear comes from js/ltb-gear.js; here it is painted over your own player's
+ * sprite right after the game draws it. */
 (function (root) {
   'use strict';
   var node = typeof module !== 'undefined' && module.exports;
@@ -56,61 +55,22 @@
     return {part: t.left === 'sleeve' || t.right === 'sleeve' ? 'tatFull' : 'tat', rgb: inkOf(look)};
   }
 
-  // ---- Helmets ---------------------------------------------------------------------------------
-  // safe: share of concussions the helmet prevents.
-  var HELMETS = {
-    'h-classic': {name: 'CLASSIC VSR-4', price: 0, level: 1, safe: 0, boost: {}, text: 'The round shell everyone knows.'},
-    'h-speed': {name: 'RIDDELL SPEED', price: 300, level: 1, safe: .15, boost: {durability: 1}, text: 'Big vents and a clean look.'},
-    'h-f7': {name: 'SCHUTT F7', price: 850, level: 3, safe: .3, boost: {durability: 2, balance: 1}, text: 'Raised crown plates give on contact.'},
-    'h-speedflex': {name: 'RIDDELL SPEEDFLEX', price: 900, level: 4, safe: .35, boost: {durability: 2, awareness: 1}, text: 'The front panel flexes on every hit.'},
-    'h-shadow': {name: 'XENITH SHADOW', price: 1100, level: 7, safe: .35, boost: {agility: 1, speed: 1}, text: 'Sharp lines and light on the neck.'},
-    'h-zero2': {name: 'VICIS ZERO2', price: 1500, level: 9, safe: .6, boost: {durability: 3}, text: 'Soft outer shell. Top of the lab tests.'},
-    'h-ls2': {name: 'LIGHT LS2', price: 1800, level: 12, safe: .5, boost: {durability: 2, acceleration: 1}, text: 'See-through lattice cells inside.'},
-    'h-axiom': {name: 'RIDDELL AXIOM', price: 2400, level: 15, safe: .6, boost: {durability: 3, awareness: 2}, text: 'Wide view. Fitted to your head.'},
-    'h-leather': {name: "1920S LEATHER", price: 500, level: 20, safe: -.5, boost: {toughness: 3}, text: 'No mask. No excuses.'}
-  };
   // A tattoo on its own, on a patch of skin.
   function flash(rows, skin, ink, style) {
     var list = rows ? rows.split('/') : [], w = list.length ? list[0].length : 5, h = list.length || 10, out = '<rect width="' + w + '" height="' + h + '" fill="rgb(' + skin.join() + ')"/>';
     list.forEach(function (row, y) { for (var x = 0; x < w; x++) if (row[x] !== '.') out += '<rect x="' + x + '" y="' + y + '" width="1.02" height="1.02" fill="rgb(' + mix(skin, ink, row[x] === '#' ? .85 : .45).join() + ')"/>'; });
     return '<svg aria-hidden="true" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges" style="position:absolute;pointer-events:none;' + style + '">' + out + '</svg>';
   }
-  // On the player sprite a helmet is about seven pixels. Shade it so it looks
-  // round (h lighter, s darker) and hint at the model with one or two marks (d).
-  // shell: [[x, y]] of the helmet's own pixels, facing right. Returns [x, y, tone].
-  function fieldHelmet(id, shell, bars) {
-    if (!id || !shell || shell.length < 6) return [];
-    var on = {}, x0 = 99, x1 = -1, y0 = 99, y1 = -1, out = {};
-    shell.forEach(function (p) { on[p[0] + ',' + p[1]] = 1; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-    var mid = Math.round((x0 + x1) / 2);
-    function put(x, y, tone) { if (on[x + ',' + y]) out[x + ',' + y] = [x, y, tone]; }
-    if (id === 'h-leather') { shell.forEach(function (p) { put(p[0], p[1], p[0] === mid ? 'B' : 'b'); }); return Object.keys(out).map(function (k) { return out[k]; }).concat((bars || []).map(function (p) { return [p[0], p[1], 'f']; })); }
-    shell.forEach(function (p) { if (!on[p[0] + ',' + (p[1] - 1)]) put(p[0], p[1], 'h'); });
-    shell.forEach(function (p) { if (!on[(p[0] - 1) + ',' + p[1]] && p[1] > y0 || !on[p[0] + ',' + (p[1] + 1)] && p[0] < mid) put(p[0], p[1], 's'); });
-    ({'h-classic': [], 'h-speed': [[mid, 1]], 'h-f7': [[mid - 1, 1], [mid + 1, 1]], 'h-speedflex': [[x1 - 1, 1], [mid - 1, 1]], 'h-shadow': [[x0 + 1, 1], [mid, 1]], 'h-zero2': [[x1 - 1, 0], [mid, 0]], 'h-ls2': [[mid, 1], [mid + 1, 0]], 'h-axiom': [[mid, 0], [mid + 1, 1]]}[id] || []).forEach(function (m) { put(m[0], y0 + m[1], 'd'); });
-    return Object.keys(out).map(function (k) { return out[k]; });
-  }
-  // How each tone is made from the team's helmet colour.
-  function tones(trim, skin) {
-    var dark = trim[0] + trim[1] + trim[2] < 150, black = [0, 0, 0], white = [255, 255, 255];
-    return {h: mix(trim, white, .2), s: mix(trim, black, dark ? .1 : .24), d: dark ? mix(trim, white, .36) : mix(trim, black, .42), b: [138, 86, 46], B: [96, 58, 30], f: skin};
-  }
-  function helmetOf(s) { var g = s && s.gear && s.gear.equipped, id = g && g.helmet; return has(HELMETS, id) ? id : ''; }
-
-  var Style = {TATS: TATS, NECKS: NECKS, INKS: INKS, HELMETS: HELMETS, paintTats: paintTats, fieldTat: fieldTat, fieldHelmet: fieldHelmet, tones: tones, helmetOf: helmetOf, mix: mix};
+  var Style = {TATS: TATS, NECKS: NECKS, INKS: INKS, paintTats: paintTats, fieldTat: fieldTat, mix: mix};
   if (node) { module.exports = Style; return; }
 
   var LTB = root.LTB, C = root.RBC27Career, H = root.RBC27Journey, R = root.RBC27, UI = root.RBC27UI, L = root.RBC27CareerLook, G = root.RBC27CareerGear, B = root.RBC27CareerBuilder;
   if (!LTB || !C || !H || !R || !UI || !L || !G || !B) return;
   LTB.style = Style;
   var ui = H.ui;
-  Object.keys(HELMETS).forEach(function (id) { var h = HELMETS[id]; G.items[id] = {name: h.name, price: h.price, slot: 'helmet', level: h.level, boost: h.boost, text: h.text, safe: h.safe}; });
-  // A helmet with the team's logo on its side, for the store.
-  Style.helmet = function (id, x, left, top, w) {
-    var A = root.LTBHelmet, k = w / A.W, team = ui.team(x), d = A.DECAL, mark = id !== 'h-leather' && team.uid != null && team.uid >= 0 ? ui.logo(team.uid, left + d[0] * k, top + d[1] * k, d[2] * k, !!x.pro) : '';
-    return '<img alt="" src="' + A.url(id, L.colours(x)) + '" style="position:absolute;pointer-events:none;image-rendering:pixelated;' + UI.at(left, top, w, w * A.H / A.W) + '">' + mark;
-  };
-  Style.safe = function (s) { var id = helmetOf(s); return id ? HELMETS[id].safe : 0; };
+  // The colours your player wears right now, home or away.
+  function rgb(c, d) { return c && c.length > 2 ? [c[2], c[1], c[0]].map(function (v) { return Math.max(0, Math.min(255, Math.round(num(v) * 255))); }) : d; }
+  Style.kitOf = function (inst) { return {shirt: rgb(inst.gmlshirt, [76, 96, 158]), trim: rgb(inst.gmlhelmet, [241, 185, 50])}; };
 
   // ---- On the field -----------------------------------------------------------------------------------
   var dot = null;
@@ -121,6 +81,8 @@
     var id = root.sprite_add(c.toDataURL('image/png'), 1, false, false, 0, 0);
     return dot = Number.isFinite(id) && id >= 0 ? id : -1;
   }
+  // Towels and streamers trail behind a running player and flap.
+  function swing(inst) { var v = Math.hypot(num(inst.hspeed), num(inst.vspeed)); return v < .35 ? .12 * Math.sin(root.performance.now() / 420) : -Math.min(1.6, v * .5) + .45 * Math.sin(root.performance.now() / 70); }
   function paint(inst, x, y, w, h, rgb) {
     var id = pixel();
     if (id < 0 || !root.sprite_exists(id) || root.sprite_get_width(id) < 1) return;
@@ -128,14 +90,19 @@
   }
   function save() { var hs = root.global && root.global.rbCareerHS; return hs && hs.stage === 'game' ? hs : C.state(); }
   function isMine(inst) { try { var c = R.controller(); return !!c && !C.onlineBusy() && C.fullAllowed() && root.RBC27CareerMatchday.mine(inst, c); } catch (_) { return false; } }
-  function drawHelmet(inst, s) {
-    var id = helmetOf(s), parts = id && L.spriteRegions(inst.sprite_index, inst.image_index);
-    if (!parts || !parts.shell || !parts.shell.length || !inst.gmlhelmet) return;
+  // Worked out once per sprite frame and outfit; a game reuses a few dozen.
+  var painted = new WeakMap();
+  function drawGear(inst, s) {
+    var gear = s.gear;
+    if (!gear || !gear.equipped || !Object.keys(gear.equipped).length || num(inst.image_angle)) return;
+    var parts = L.spriteRegions(inst.sprite_index, inst.image_index);
+    if (!parts) return;
+    var kit = Style.kitOf(inst), key = JSON.stringify([gear.equipped, gear.tint, kit]), had = painted.get(parts);
+    if (!had || had.key !== key) painted.set(parts, had = {key: key, list: root.LTBGear.paintField(parts, gear, kit)});
     var xs = Number(inst.image_xscale) || 1, ys = Number(inst.image_yscale) || 1, spr = inst.sprite_index;
     var left = inst.x - root.sprite_get_xoffset(spr) * xs, top = inst.y - num(inst.gmlz) - root.sprite_get_yoffset(spr) * ys;
-    var h = inst.gmlhelmet, trim = [h[2], h[1], h[0]].map(function (v) { return Math.max(0, Math.min(255, Math.round(num(v) * 255))); });
-    var tone = tones(trim, [inst.gmlcol_skin_r, inst.gmlcol_skin_g, inst.gmlcol_skin_b].map(function (v) { return Math.round(num(v) * 255); }));
-    fieldHelmet(id, parts.shell, parts.bars).forEach(function (p) { paint(inst, left + p[0] * xs, top + p[1] * ys, xs, ys, tone[p[2]]); });
+    var sway = had.list.some(function (p) { return p[5]; }) ? swing(inst) * (num(inst.hspeed) * xs < 0 ? -1 : 1) : 0;
+    had.list.forEach(function (p) { paint(inst, left + (p[0] + (p[5] ? sway * p[5] : 0)) * xs, top + p[1] * ys, xs * p[3], ys * p[4], p[2]); });
   }
   var objects = root.JSON_game && root.JSON_game.GMObjects, body = objects && objects.find(function (o) { return o && o.pName === 'obj_player'; });
   if (body && typeof body.DrawEvent === 'function') {
@@ -143,7 +110,8 @@
     body.DrawEvent = function (inst, other) {
       if (!isMine(inst)) return native.apply(this, arguments);
       var result = native.apply(this, arguments), s = save();
-      try { if (s) drawHelmet(inst, s); } catch (e) { C.warn('helmet', e); }
+      try { if (LTB.play) LTB.play.tick(inst); } catch (e) { C.warn('badge watch', e); }
+      try { if (s) drawGear(inst, s); } catch (e) { C.warn('gear on the field', e); }
       return result;
     };
   }

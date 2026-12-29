@@ -19,12 +19,12 @@
     const frame = (x, y, h, title) => '<div class="rbc-ui-frame" style="' + UI.at(x, y, 220, h) + '"><div class="rbc-ui-ft"><span>' + title + "</span></div></div>";
     const block = (x, y, h, title, body) => frame(x, y, h, title) + text(y + 11, body, "rbm-steps", x + 8);
     return "<h1 style=\"" + UI.at(0, 10, 480) + "\">WHAT'S NEW IN MY CAREER</h1>" +
-      block(14, 40, 56, "SKILL POINTS", "START WITH 60. CLIMB SIX<br>CAREER STAGES. EACH ONE LIFTS<br>YOUR CEILING.") +
-      block(246, 40, 56, "START ANYWHERE", "HIGH SCHOOL, ANY COLLEGE OR<br>NFL DRAFT NIGHT. PICK YOUR<br>SCHOOL OR YOUR TEAM.") +
-      block(14, 102, 56, "LEAGUE STATS", "A PAGE FOR EVERY PLAYER:<br>SEASONS, GAME LOGS, SPLITS<br>AND AWARDS.") +
-      block(246, 102, 56, "REAL AWARDS", "THE HEISMAN, BUTKUS, NFL MVP<br>AND 50 MORE, VOTED ON FROM<br>THE WHOLE LEAGUE'S STATS.") +
-      block(14, 164, 56, "DEALS", "TALK UP YOUR NIL, SPONSORS<br>AND NFL CONTRACTS. PICK<br>THE RIGHT AGENT.") +
-      block(246, 164, 56, "LOCKER AND LIFE", "HELMETS, TATTOOS, HAIR, GEAR,<br>HOMES, INJURIES AND TAXES.") +
+      block(14, 40, 56, "HIGH SCHOOL", "START IN ANY YEAR, FRESHMAN TO<br>SENIOR. WORK YOUR WAY UP FROM<br>JV TO VARSITY.") +
+      block(246, 40, 56, "NEW LEVEL, NEW RATING", "YOUR OVERALL IS RE-RATED IN<br>COLLEGE AND AGAIN IN THE NFL.<br>EARN IT BACK.") +
+      block(14, 102, 56, "BADGES", "MAKE THE PLAY TO EARN THEM.<br>THEY POP UP DURING GAMES.<br>FIVE TIERS, UP TO LEGEND.") +
+      block(246, 102, 56, "EVERY SKILL COUNTS", "TAP A SKILL TO SEE EXACTLY<br>WHAT IT DOES FOR YOU ON<br>THE FIELD.") +
+      block(14, 164, 56, "REAL NIL MONEY", "2026 GOING RATES, PLUS 28 REAL<br>BRANDS. SIGN ONE AND UNLOCK<br>ITS GEAR.") +
+      block(246, 164, 56, "149 PIECES OF GEAR", "SLEEVES, BRACES, CLEATS AND<br>PACIFIERS. MOST COME IN ANY<br>COLOR FOR FREE.") +
       btn("BACK", [14, 226, 70, 28], { "data-guide": "close" }) + text(234, "FIND IT ON THE PLAYER SCREEN", "rbm-gold", 246);
   }
   function mount() {

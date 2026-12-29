@@ -546,6 +546,8 @@
       academics:0,type:0,state:t.stateCode,reputation:'y:1:0000',rb_nil_prestige:50};
     Object.keys(values).forEach(function(k){root.ds_map_set(map,k,values[k]);});
     root.gml_Script_s_reset_co_team_data(m,m,map);
+    // LTB: freshman and JV teams are weaker, on both sides.
+    if(s.kind==='career'&&root.LTBHigh){var level=root.LTBHigh.teamLevel();root.ds_map_set(map,'offense',level);root.ds_map_set(map,'defense',level);}
     root.ds_map_set(map,'rb_high_school',1);
     root.ds_list_add(s.list,map);
     s.maps[t.uid]={map:map,team:t};

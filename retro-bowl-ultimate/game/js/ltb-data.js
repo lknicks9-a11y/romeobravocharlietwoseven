@@ -6,7 +6,7 @@
  *
  *   PLAYSTYLES  NFL-style templates per position
  *   BADGES      2K-style badges: Bronze, Silver, Gold, Hall of Fame
- *   GEAR        field equipment, the level it unlocks at and its boosts
+ *   (equipment is in ltb-gear.js)
  *   HAIR, DYES  barber shop styles (pixel art) and colours
  */
 (function (root) {
@@ -15,22 +15,27 @@
   // ---- Economy ----------------------------------------------------------------
   var RULES = {
     startSP: 60,          // skill points for a new player
-    startBP: 2,           // badge points for a new player
+    startBP: 1,           // badge boosts for a new player
     gameSP: 2,            // every game
     greatSP: 4,           // a game rated 8 or better
     eliteSP: 6,           // a game rated 12 or better
     levelSP: 2,           // each player level
-    fiveLevelBP: 2,       // extra badge points every fifth level
+    fiveLevelBP: 1,       // a badge boost every fifth level
     greatRating: 8,
     eliteRating: 12,
     createCap: {hs: 80, college: 83, nfl: 86}, // highest rating you can buy while creating a player
     styleSwitchSP: 20,    // change playstyle after creation
-    badgeCost: [1, 2, 3, 4],
-    badgeGate: [60, 70, 80, 90],
+    // Badges are earned by making the play. XP each tier needs, and the rating
+    // it checks. A good game is about 8 XP a badge: Bronze takes 6 of them,
+    // Hall of Fame most of a career, Legend all of a great one.
+    badgeXP: [50, 170, 420, 900, 1700],
+    badgeGate: [65, 75, 84, 91, 96],
+    badgeCap: 22,         // most XP one badge can earn in a game
+    boostXP: 60,          // what one badge boost is worth
     maxLevel: 40
   };
-  var TIERS = ['BRONZE', 'SILVER', 'GOLD', 'HALL OF FAME'];
-  var TIER_COLOR = ['#cd8a4b', '#cfd6e4', '#ffd24a', '#d58bff'];
+  var TIERS = ['BRONZE', 'SILVER', 'GOLD', 'HALL OF FAME', 'LEGEND'];
+  var TIER_COLOR = ['#cd8a4b', '#cfd6e4', '#ffd24a', '#d58bff', '#6ff3ff'];
   // Price of the next +1 in a skill, by its current rating. Going from good
   // to great costs far more than going from average to good.
   function skillCost(rating) { return rating >= 95 ? 12 : rating >= 90 ? 8 : rating >= 85 ? 5 : rating >= 80 ? 3 : rating >= 70 ? 2 : 1; }
@@ -45,7 +50,7 @@
     {name: 'LEGEND', cap: 99, need: {g: 90, big: 3}, or: {elite: 50}, text: '90 games + 3 majors'}];
   var SIGNATURE = 3; // extra ceiling on your playstyle's first three skills
   // How much one skill can grow in a season, by age.
-  function growLimit(age) { return age <= 22 ? 5 : age <= 26 ? 4 : age <= 29 ? 3 : 2; }
+  function growLimit(age) { return age <= 17 ? 7 : age <= 22 ? 5 : age <= 26 ? 4 : age <= 29 ? 3 : 2; }
   var MAJOR = ['heisman', 'maxwell', 'camp', 'appoy', 'aa1', 'mvp', 'opoy', 'dpoy', 'allpro1', 'sbmvp', 'payton', 'buchanan', 'harlon'];
   // Season goals by position: [stat, college, NFL, words].
   var GOALS = {
@@ -189,7 +194,8 @@
     workhorse: {name: 'WORKHORSE', gate: ['stamina'], v: [.08, .15, .23, .33], text: 'Stay fresh deep into games', unit: 'stamina'},
     clutch: {name: 'CLUTCH GENE', gate: ['composure'], v: [.012, .022, .034, .05], text: 'Better in a close fourth quarter', unit: 'speed, double for skill'}
   };
-  Object.keys(BADGES).forEach(function (id) { BADGES[id].id = id; });
+  // Legend is about a third stronger again; a chance to avoid something tops out below certain.
+  Object.keys(BADGES).forEach(function (id) { var b = BADGES[id], top = b.v[3]; b.id = id; b.v.push(/^fewer/.test(b.unit) || id === 'sticky' ? .97 : b.plain ? Math.round(top * 13) / 10 : Math.round(top * 1300) / 1000); });
   var POSITION_BADGES = {
     QB: 'deadeye touch laser bomb escape pocket workhorse clutch',
     RB: 'breakaway truck stiff ankles hurdler softhands workhorse clutch',
@@ -238,66 +244,6 @@
     workhorse: '.##.##./#######/#######/#######/.#####./..###../...#...',
     clutch: '.#####./...#.../..###../.#.#.#./.#.##.#/.#....#/..####.'
   };
-
-  // ---- Equipment --------------------------------------------------------------------
-  // boost: ratings added on game day only. 'hands' is every position skill.
-  function gear(name, slot, price, level, rgb, boost, extra) {
-    return Object.assign({name: name, slot: slot, price: price, level: level,
-      rgb: rgb.match(/../g).map(function (h) { return parseInt(h, 16) / 255; }), boost: boost || {}}, extra);
-  }
-  var GEAR = {
-    'red-sleeves': gear('RED SLEEVES', 'sleeves', 350, 3, 'dc2a2e', {strength: 1}),
-    'pink-sleeves': gear('PINK SLEEVES', 'sleeves', 350, 4, 'ff7ac0', {strength: 1}),
-    'gold-sleeves': gear('GOLD SLEEVES', 'sleeves', 700, 8, 'eeae33', {strength: 2}),
-    'volt-sleeves': gear('VOLT SLEEVES', 'sleeves', 1000, 12, 'c8ff2e', {strength: 2, balance: 1}),
-    'chrome-sleeves': gear('CHROME SLEEVES', 'sleeves', 1500, 17, 'b9c6da', {strength: 2, balance: 2}),
-    'void-sleeves': gear('VOID SLEEVES', 'sleeves', 2500, 25, '6a2bd9', {strength: 3, balance: 3}),
-
-    'black-cleats': gear('BLACK CLEATS', 'cleats', 200, 1, '1f1f28'),
-    'blue-cleats': gear('BLUE CLEATS', 'cleats', 400, 4, '2f7bff', {acceleration: 1}),
-    'volt-cleats': gear('VOLT CLEATS', 'cleats', 800, 7, 'c8ff2e', {speed: 1, acceleration: 1}),
-    'pink-cleats': gear('PINK CLEATS', 'cleats', 800, 9, 'ff7ac0', {agility: 2}),
-    'chrome-cleats': gear('CHROME CLEATS', 'cleats', 1800, 16, 'b9c6da', {speed: 2, acceleration: 2}),
-    'galaxy-cleats': gear('GALAXY CLEATS', 'cleats', 3000, 24, '6a2bd9', {speed: 3, acceleration: 2, agility: 2}),
-    'diamond-cleats': gear('DIAMOND CLEATS', 'cleats', 0, 1, '9ff6ff', {speed: 3, acceleration: 3, agility: 3},
-      {need: 'hof', needText: 'OWN A HALL OF FAME BADGE'}),
-
-    'blue-visor': gear('BLUE VISOR', 'mask', 300, 3, '2f7bff', {awareness: 1}),
-    'red-visor': gear('RED VISOR', 'mask', 450, 6, 'dc2a2e', {awareness: 1, confidence: 1}),
-    'gold-visor': gear('GOLD VISOR', 'mask', 800, 10, 'eeae33', {awareness: 2}),
-    'chrome-visor': gear('CHROME VISOR', 'mask', 1400, 15, 'e4ecf7', {awareness: 2, composure: 2}),
-    'void-visor': gear('VOID VISOR', 'mask', 2400, 22, '6a2bd9', {awareness: 3, composure: 3}),
-    'mvp-visor': gear('MVP VISOR', 'mask', 0, 1, '49f0a8', {awareness: 4, composure: 4},
-      {need: 'elite', needText: 'RATE 12+ IN 10 GAMES'}),
-
-    'red-socks': gear('RED SOCKS', 'socks', 150, 2, 'dc2a2e', null, {high: true}),
-    'gold-socks': gear('GOLD SOCKS', 'socks', 300, 6, 'eeae33', {stamina: 1}, {high: true}),
-    'pink-socks': gear('PINK SOCKS', 'socks', 300, 8, 'ff7ac0', {stamina: 1}, {high: true}),
-    'volt-socks': gear('VOLT SOCKS', 'socks', 600, 11, 'c8ff2e', {stamina: 2}, {high: true}),
-    'chrome-socks': gear('CHROME SOCKS', 'socks', 1000, 18, 'b9c6da', {stamina: 3, recovery: 2}, {high: true}),
-
-    'white-gloves': gear('WHITE GLOVES', 'gloves', 0, 1, 'f5f5f5'),
-    'black-gloves': gear('BLACK GLOVES', 'gloves', 0, 1, '1f1f28'),
-    'red-gloves': gear('RED GLOVES', 'gloves', 300, 3, 'dc2a2e', {hands: 1}),
-    'blue-gloves': gear('BLUE GLOVES', 'gloves', 350, 5, '2f7bff', {hands: 1}),
-    'gold-gloves': gear('GOLD GLOVES', 'gloves', 700, 9, 'eeae33', {hands: 2}),
-    'volt-gloves': gear('VOLT GLOVES', 'gloves', 1200, 14, 'c8ff2e', {hands: 2}),
-    'chrome-gloves': gear('CHROME GLOVES', 'gloves', 2200, 20, 'b9c6da', {hands: 3}),
-    'legend-gloves': gear('LEGEND GLOVES', 'gloves', 0, 1, 'ff5df0', {hands: 4},
-      {need: 'gold5', needText: 'OWN 5 GOLD BADGES'}),
-
-    'white-towel': gear('WHITE TOWEL', 'towel', 0, 1, 'f5f5f5'),
-    'black-towel': gear('BLACK TOWEL', 'towel', 75, 2, '1f1f28'),
-    'red-towel': gear('RED TOWEL', 'towel', 200, 5, 'dc2a2e', {confidence: 1}),
-    'gold-towel': gear('GOLD TOWEL', 'towel', 500, 11, 'eeae33', {confidence: 2}),
-    'champ-towel': gear('CHAMP TOWEL', 'towel', 0, 1, '9ff6ff', {confidence: 3, composure: 2},
-      {need: 'wins25', needText: 'WIN 25 GAMES'})
-  };
-  // Boosts for the items the original game already sells.
-  var OLD_BOOSTS = {'white-sleeves': {}, 'black-sleeves': {}, 'ice-sleeves': {strength: 1}, 'white-cleats': {},
-    'red-cleats': {acceleration: 1}, 'gold-cleats': {speed: 1, acceleration: 1}, 'tint': {composure: 1}, 'clear': {},
-    'high-socks': {}, 'low-socks': {}};
-  var SLOTS = [['sleeves', 'SLEEVES'], ['gloves', 'GLOVES'], ['cleats', 'CLEATS'], ['mask', 'VISOR'], ['socks', 'SOCKS'], ['towel', 'TOWEL'], ['helmet', 'HELMET']];
 
   // ---- Hair --------------------------------------------------------------------------
   // Each row starts at the 7th pixel of a 32 pixel portrait and is 19 wide.
@@ -359,7 +305,7 @@
 
   var api = {RULES: RULES, TIERS: TIERS, TIER_COLOR: TIER_COLOR, skillCost: skillCost, levelAt: levelAt, STAGES: STAGES, SIGNATURE: SIGNATURE, growLimit: growLimit, MAJOR: MAJOR, GOALS: GOALS, GOAL_SP: GOAL_SP, SWEEP_SP: SWEEP_SP,
     PLAYSTYLES: PLAYSTYLES, BADGES: BADGES, POSITION_BADGES: POSITION_BADGES, ICONS: ICONS,
-    GEAR: GEAR, OLD_BOOSTS: OLD_BOOSTS, SLOTS: SLOTS, HAIR: HAIR, DYES: DYES};
+    HAIR: HAIR, DYES: DYES};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.LTBData = api;
 })(typeof window !== 'undefined' ? window : null);
