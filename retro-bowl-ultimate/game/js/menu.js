@@ -19,12 +19,12 @@
     const frame = (x, y, h, title) => '<div class="rbc-ui-frame" style="' + UI.at(x, y, 220, h) + '"><div class="rbc-ui-ft"><span>' + title + "</span></div></div>";
     const block = (x, y, h, title, body) => frame(x, y, h, title) + text(y + 11, body, "rbm-steps", x + 8);
     return "<h1 style=\"" + UI.at(0, 10, 480) + "\">WHAT'S NEW IN MY CAREER</h1>" +
-      block(14, 40, 56, "THE LEAGUE TAB", "STANDINGS, SCORES, BOX SCORES,<br>TOP 25 AND A PAGE FOR EVERY<br>TEAM. COLLEGE AND NFL.") +
-      block(246, 40, 56, "RECORDS AND CHAMPIONS", "YOUR LEAGUE NEXT TO THE REAL<br>RECORDS, AND EVERY CHAMPION<br>SINCE 1869.") +
-      block(14, 102, 56, "DEEPER STATS", "ADVANCED NUMBERS, CAREER HIGHS,<br>LEAGUE RANKS AND SPLITS FOR<br>EVERY PLAYER.") +
-      block(246, 102, 56, "PICK YOUR DRAFT ROUND", "STARTING IN THE NFL? ROUND 1<br>TO UNDRAFTED SETS YOUR OVERALL<br>AND WHO TAKES YOU.") +
-      block(14, 164, 56, "FASTER, AND ONE PRESS", "EVERY PRESS COUNTS THE FIRST<br>TIME. PAGES OPEN AT ONCE AND<br>WEEKS TURN MUCH QUICKER.") +
-      block(246, 164, 56, "BADGES, GEAR AND NIL", "EARN BADGES IN GAMES. 149 PIECES<br>OF GEAR AND 28 REAL BRANDS<br>TO UNLOCK.") +
+      block(14, 40, 56, "EARN XP, BUY STATS", "EVERY GAME PAYS XP. SPEND IT ON<br>ANY STAT. EACH POINT COSTS MORE<br>THAN THE LAST, LIKE NBA 2K.") +
+      block(246, 40, 56, "AWARD RACES", "WHO LEADS THE HEISMAN, THE MVP<br>AND 27 MORE, AND WHERE YOU ARE.<br>IT IS IN THE LEAGUE TAB.") +
+      block(14, 102, 56, "FACIAL HAIR", "20 STYLES IN THE BARBER SHOP,<br>FROM STUBBLE TO A PLAYOFF BEARD,<br>CUT TO FIT EVERY HEAD.") +
+      block(246, 102, 56, "RANKINGS LIKE REAL LIFE", "THE TOP 25 NOW MOVES THE WAY THE<br>REAL POLL HAS SINCE 2018. A WEEK<br>OFF NO LONGER COSTS YOU.") +
+      block(14, 164, 56, "LINES FOR YOUR POSITION", "COACHES, REPORTERS AND FANS TALK<br>TO THE POSITION YOU PLAY. NEW<br>EVENTS FOR EACH ONE.") +
+      block(246, 164, 56, "SAVES AND TYPING", "NEW AND DELETED CAREERS WORK AT<br>ONCE. NAMES USE YOUR OWN<br>KEYBOARD.") +
       btn("BACK", [14, 226, 70, 28], { "data-guide": "close" }) + text(234, "LEAGUE IS ON THE BOTTOM BAR", "rbm-gold", 246);
   }
   function mount() {

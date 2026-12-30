@@ -260,8 +260,8 @@
     var start=root.LTB?.start,picked=start?start.ready(x.s):!!school;
     if(start)school=start.label(x.s);
     if(creating){
-      out+=H.button('SKILLS  '+points(x)+' SP',154,206,155,25,go('attributes'),points(x)?'j-primary':'j-tab')+
-        H.button('BADGES  '+(root.LTB?.mem(x.s).bp||0)+' BP',315,206,155,25,go('badges'),'j-tab');
+      out+=H.button('SKILLS  '+root.LTB.xp(points(x)),154,206,155,25,go('attributes'),points(x)?'j-primary':'j-tab')+
+        H.button('BADGES  '+root.LTB.boosts(x.s),315,206,155,25,go('badges'),'j-tab');
       return {title:'CREATE PLAYER',extra:out,back:start?function(){H.home('startStage');}:H.cancelSetup,
         footer:H.button('CANCEL',51,237,78,29,H.cancelSetup,'j-flat')+H.button('MORE',133,237,68,29,go('physique'),'j-tab')+
           H.button(school||'HIGH SCHOOL',205,237,129,29,start?function(){start.choose(x.s);}:H.chooseSchool,picked?'j-selected':'j-primary')+
@@ -273,18 +273,58 @@
   }
   H.page('builder',customize);
   H.page('identity',customize);
-  var field='fname';
-  H.page('name',function(x){
-    var f=H.frame(),key=field,n=f.nameText??nameOf(x,key),ui=H.ui;
-    function set(v){f.nameText=v.slice(0,14);}
-    var out=ui.box(12,35,456,34)+ui.text(n+'_',22,36,349,32,11)+ui.text(n.length+'/14',380,36,76,32,8,ui.muted,'right');
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ-' ".split('').forEach(function(c,i){
-      out+=H.button(c===' '?'SPACE':c,12+46*(i%10),76+38*Math.floor(i/10),c===' '?88:42,34,
-        function(){set(n+(n&&!/[ '-]$/.test(n)?c.toLowerCase():c));},'j-tab');
+  // LTB: names are typed on the device's own keyboard, in real text boxes. The
+  // box is made ready inside the press that opens the page, because a phone
+  // only brings its keyboard up for a box that a finger asked for.
+  var field='fname',NAMES=[['fname','FIRST NAME'],['lname','LAST NAME']];
+  function tidy(v){
+    // The game's own lettering has no accents: José is written Jose.
+    v=String(v||'').normalize('NFD').replace(/[‘’]/g,"'").replace(/[^a-zA-Z .'-]/g,'').replace(/\s+/g,' ').replace(/^[ .'-]+/,'');
+    return v.slice(0,14).replace(/(^|[ '-])([a-z])/g,function(_,gap,c){return gap+c.toUpperCase();});
+  }
+  function typed(x){return NAMES.map(function(n){var el=document.getElementById('ltb-name-'+n[0]);return tidy(el?el.value:nameOf(x,n[0])).trim();});}
+  function keepNames(x){
+    var now=typed(x);
+    if(!now[0]||!now[1]){H.toast(now[0]?'TYPE A LAST NAME':'TYPE A FIRST NAME');return;}
+    var changed=NAMES.some(function(n,i){return x.s[n[0]]!==now[i];});
+    NAMES.forEach(function(n,i){x.s[n[0]]=now[i];});
+    document.activeElement?.blur?.();
+    if(changed)save(x);
+    H.back();
+  }
+  function wire(x){
+    NAMES.forEach(function(n,i){
+      var el=document.getElementById('ltb-name-'+n[0]);
+      if(!el||el.dataset.on)return;
+      el.dataset.on='1';
+      // The game underneath listens to every key and press. These stay here.
+      ['keydown','keyup','keypress','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click'].forEach(function(t){el.addEventListener(t,function(e){e.stopPropagation();});});
+      el.addEventListener('keydown',function(e){
+        if(e.isComposing)return;
+        if(e.key==='Escape'){e.preventDefault();el.blur();H.back();}
+        if(e.key!=='Enter')return;
+        e.preventDefault();
+        var other=!i&&document.getElementById('ltb-name-lname');
+        if(other){other.focus();other.select();}else keepNames(x);
+      });
+      el.addEventListener('focus',function(){field=n[0];});
+      el.addEventListener('blur',function(){el.value=tidy(el.value).trim();});
     });
-    out+=H.button('CLEAR',12,192,137,34,function(){set('');},'j-flat')+H.button('ERASE',153,192,154,34,function(){set(n.slice(0,-1));})+
-      H.button('DONE',311,192,157,34,n.trim()?function(){x.s[key]=n.trim();save(x);H.back();}:null,'j-primary');
-    return {title:key==='fname'?'FIRST NAME':'LAST NAME',extra:out};
+    var first=document.getElementById('ltb-name-'+field);
+    if(first&&document.activeElement!==first){first.focus({preventScroll:true});first.select();}
+  }
+  H.page('name',function(x){
+    var ui=H.ui,at=root.RBC27UI.at,gp=root.RBC27UI.gp,out='';
+    NAMES.forEach(function(n,i){
+      var y=36+48*i;
+      out+=ui.text(n[1],12,y,200,13,8,ui.muted)+'<input id="ltb-name-'+n[0]+'" type="text" maxlength="14" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="'+(i?'done':'next')+'" aria-label="'+(i?'Last name':'First name')+
+        '" value="'+root.RBC27UI.esc(nameOf(x,n[0]))+'" style="position:absolute;box-sizing:border-box;'+at(12,y+13,456,30)+';margin:0;padding:0 '+gp(8)+';border:'+gp(1)+' solid #fff;border-radius:0;outline-offset:0;background:var(--j-ink,#211930);color:#fff;font:inherit;font-size:max(16px,'+gp(12)+');touch-action:auto;user-select:text;-webkit-user-select:text">';
+    });
+    out+=ui.text('Type with your own keyboard. Up to 14 letters each.',12,134,456,16,8,ui.muted,'center')+
+      H.button('DONE',152,156,176,36,function(){keepNames(x);},'j-primary');
+    // Right after this page is on screen, still inside the same press.
+    Promise.resolve().then(function(){if(H.current()==='name')wire(x);});
+    return {title:'PLAYER NAME',extra:out,back:function(){var now=typed(x);if(now[0]&&now[1])keepNames(x);else H.back();}};
   });
   H.page('physique',function(x){
     var ui=H.ui,b=build(x.s),r=ratings(x.s);
@@ -357,7 +397,7 @@
     names.forEach(function(name,i){
       out+=H.button(name,10+i*width,33,width-3,27,function(){f.tab=i;f.selected=null;},tab===i?'j-selected':'j-tab');
     });
-    out+=ui.box(375,33,95,27)+ui.text(dp+' SP',378,34,89,25,10,ui.gold,'center');
+    out+=ui.box(375,33,95,27)+ui.text(root.LTB.xp(dp),378,34,89,25,10,ui.gold,'center');
     function score(key){return native?Number(C.get(x.p,key))||0:r[key];}
     function ceiling(key){return native?Math.min(10,Number(C.get(x.p,'max_'+key))||10):99;}
     keys.forEach(function(key,i){
@@ -385,9 +425,9 @@
         d.points-=cost;
       }
       x.s.development=d;save(x);
-      H.toast(label(k)+'  +'+gain+'   /   '+d.points+' SP LEFT');
+      H.toast(label(k)+'  +'+gain+'   /   '+root.LTB.xp(d.points)+' LEFT');
     }
-    var action=!gain?'AT LIMIT':dp<cost?'NEED '+cost+' SP':'+'+gain+' FOR '+cost+' SP';
+    var action=!gain?'AT LIMIT':dp<cost?'NEED '+root.LTB.xp(cost):'+'+gain+' FOR '+root.LTB.xp(cost);
     return {title:'TRAIN ATTRIBUTES',extra:out,
       footer:ui.text(native?'Roster rating':effect(k,pos),151,237,165,29,8,ui.muted)+
         H.button(action,320,237,150,29,gain&&dp>=cost?spend:null,'j-primary')};
@@ -421,7 +461,7 @@
     var current=String(id).split(':')[1]||'',variant=owned?current:(f.path??variants[0]);
     var suffix=variant?':'+variant:'',gem=G?.info(role,'elite'+suffix),games=D.games(x.s),dp=points(x);
     var live=!!gem&&!x.pro&&(x.preview||G.active(x.m));
-    var out=ui.box(10,34,460,29)+ui.text(role+'  /  '+games+' GAMES',18,34,277,29,9)+ui.text(dp+' SP',307,34,154,29,10,ui.gold,'right');
+    var out=ui.box(10,34,460,29)+ui.text(role+'  /  '+games+' GAMES',18,34,277,29,9)+ui.text(root.LTB.xp(dp),307,34,154,29,10,ui.gold,'right');
     variants.forEach(function(option,i){
       var target=G?.info(role,'elite'+(option?':'+option:''));
       if(target)out+=H.button(target.trait.label,10+232*i,67,variants.length===1?460:228,27,
@@ -433,7 +473,7 @@
       var color=has?ui.green:available?ui.gold:ui.muted;
       out+=ui.box(left,100,216,99)+ui.text(tier.toUpperCase(),left+38,102,172,25,10,color)+
         ui.text(has?'OWNED':available?'AVAILABLE':i&&!owned?'NEEDS ELITE':'LOCKED',left+9,129,199,19,8,color)+
-        ui.text(required+' GAMES',left+9,150,113,19,8)+ui.text(cost+' SP',left+126,150,80,19,8,ui.gold,'right')+
+        ui.text(required+' GAMES',left+9,150,113,19,8)+ui.text(root.LTB.xp(cost),left+126,150,80,19,8,ui.gold,'right')+
         ui.bar(left+9,177,197,8,games,required,color);
       if(G?.sprite)out+='<div style="'+root.RBC27UI.at(left+9,105,21,19)+';opacity:'+(has||available?1:.42)+'">'+G.sprite+'</div>';
     });
@@ -450,7 +490,7 @@
     var cost=owned===1?D.rules.generationalCost:D.rules.eliteCost;
     return {title:'POSITION TALENT',extra:out,
       footer:H.button('SIGNATURES',154,237,120,29,go('traits'),'j-quiet')+
-        H.button(owned===2?'MAX TIER':'SPEND '+cost+' SP',331,237,139,29,offer?unlockGem:null,'j-primary')};
+        H.button(owned===2?'MAX TIER':'SPEND '+root.LTB.xp(cost),331,237,139,29,offer?unlockGem:null,'j-primary')};
   });
   H.page('player',function(x){
     var ui=H.ui,r=ratings(x.s),b=build(x.s),p=api.profile(x.s),club=ui.team(x);
@@ -500,9 +540,9 @@
         run(x.s);H.toast(name+' / TEST PLAYER ONLY');
       }};
     }
-    return {title:'PLAYER TEST',note:info(x)+'  /  '+points(x)+' SP',items:[
-      grant('ADD 100 SP','Spend points on any skill',function(s){
-        s.development=D.progress(s);s.development.points+=100;
+    return {title:'PLAYER TEST',note:info(x)+'  /  '+root.LTB.xp(points(x)),items:[
+      grant('ADD 10,000 XP','Spend it on any skill',function(s){
+        s.development=D.progress(s);s.development.points+=10000;
       }),
       grant('TRAITS','Unlock every signature trait',function(s){
         traits.forEach(function(row){build(s).traits[row[0]]=true;});

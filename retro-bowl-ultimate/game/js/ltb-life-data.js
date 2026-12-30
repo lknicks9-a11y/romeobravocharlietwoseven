@@ -37,7 +37,7 @@
   };
   // share: cost as part of the home's price. 70% of it is added to the value.
   var UPGRADES = {
-    gym: {name: 'HOME GYM', share: .03, min: 9000, perk: {drive: 2}, sp: 1, text: '+1 skill point a week'},
+    gym: {name: 'HOME GYM', share: .03, min: 9000, perk: {drive: 2}, sp: 1, text: '+100 XP a week'},
     rehab: {name: 'RECOVERY ROOM', share: .035, min: 12000, perk: {stress: -2}, heal: true, text: 'Injuries heal a week sooner'},
     film: {name: 'FILM ROOM', share: .02, min: 6000, perk: {focus: 2}, text: 'Focus +2 a week'},
     kitchen: {name: 'CHEF KITCHEN', share: .04, min: 14000, perk: {joy: 1, family: 1}, text: 'Family +1, joy +1 a week'},

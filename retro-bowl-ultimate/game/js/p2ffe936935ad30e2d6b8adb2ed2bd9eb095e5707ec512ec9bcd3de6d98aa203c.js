@@ -64,6 +64,7 @@
     var p = C.qb(m), ctx = context(m);
     var v = {name: p ? String(C.get(p, 'fname')) + ' ' + String(C.get(p, 'lname')) : 'You', last: p ? String(C.get(p, 'lname')) : 'You',
       school: teamName(myTeam(m)), opp: teamName(ctx.opp) || 'next week\'s opponent', coach: headCoach(m),
+      pos: s && s.position || 'QB',
       gf: s && s.romance && s.romance.name ? s.romance.name : (s && s.nextName) || 'Jordan', gpa: s ? s.gpa.toFixed(1) : ''};
     for (var k in extra || {}) v[k] = extra[k];
     return v;
@@ -155,7 +156,7 @@
     if (!ev) return false;
     var v = vars(m, s);
     pending = {kind: 'event', event: ev, choices: [ev.a, ev.b], vars: v};
-    showCard(m, ev.title, E.fill(ev.text, v), ev.a, ev.b);
+    showCard(m, E.fill(ev.title, v), E.fill(ev.text, v), ev.a, ev.b);
     return true;
   }
 

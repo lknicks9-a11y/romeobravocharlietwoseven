@@ -343,7 +343,7 @@
   R.week.listen('career.journey',{after:function(){
     if(!preview&&!setup&&C.fullAllowed()&&C.playerSeason(C.master()))context();
   }});
-  root.RBC27Journey={saveNow:()=>{if(waitingSince)saveNow();},page:(id,fn)=>pages.set(id,fn),ids:()=>Array.from(pages.keys()),week:(id,fn)=>listeners.set(id,fn),rowLink,
+  root.RBC27Journey={saveNow:()=>{if(waitingSince)saveNow();},drop:()=>{clearTimeout(checkpoint);checkpoint=pending=null;waitingSince=0;savedAt=C.changes;},page:(id,fn)=>pages.set(id,fn),ids:()=>Array.from(pages.keys()),week:(id,fn)=>listeners.set(id,fn),rowLink,
     frame:top,creating:()=>!!setup?.creating,chooseSchool,cancelSetup,context,open,home,back,close,refresh:render,button,save,spend,toast,create,finishSetup,teleport,fixture,
     testPro:status=>{if(preview)preview.pro=status;},current:()=>top()?.id};
 })(typeof window!=='undefined'?window:globalThis);

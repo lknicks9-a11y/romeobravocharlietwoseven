@@ -14,7 +14,7 @@
   // Skill points, badge points and player level for each start.
   // The rest of an older player's edge is a slightly higher base rating.
   var High = node ? require('./ltb-high.js') : root.LTBHigh;
-  var KIT = {hs: High.KIT, college: [[70, 1, 2], [90, 2, 3], [110, 3, 4], [130, 4, 5]], nfl: [[150, 6, 6]]};
+  var KIT = {hs: High.KIT, college: [[7000, 1, 2], [9000, 2, 3], [11000, 3, 4], [13000, 4, 5]], nfl: [[15000, 6, 6]]};
   // Overall before skill points, by recruit stars, for a true freshman at a college.
   var RATED = {college: [0, 50, 56, 62, 68, 73]}, YEARLY = 3.5;
   // An NFL start picks its draft round. [name, overall before skill points, talent in stars].
@@ -51,7 +51,8 @@
 
   // Give back what was spent, then swap the old start's points for the new one's.
   function apply(s) {
-    var l = LTB.mem(s), k = kit(s), old = l.kit || [60, 1, 1], d;
+    var l = LTB.mem(s), k = kit(s), old = l.kit || [6000, 1, 1], d;
+    if (old[0] < 1000) old = [old[0] * 100, old[1], old[2]]; // from when it was skill points
     if (String(old) === String(k)) return;
     LTB.refund(s);
     sync(s);
@@ -129,7 +130,7 @@
       var l = 10 + i * 155, on = mode(s) === c[0], k = KIT[c[0]][0], top = KIT[c[0]][KIT[c[0]].length - 1];
       out += H.button(ui.cell((c[4] === 'helmet' ? ui.keyed('helmet', 53, 12, 44) : ui.sprite(c[4], 53, 12, 44)) + text(c[1], 6, 64, 138, 20, 12, on ? gold : '#fff', 'center') +
         text(c[2], 8, 88, 134, 26, 8, '#fff', 'center') + text(c[3], 8, 118, 134, 24, 7, muted, 'center') +
-        text((k === top ? k[0] : k[0] + ' TO ' + top[0]) + ' SKILL POINTS', 6, 146, 138, 14, 8, green, 'center')),
+        text((k === top ? LTB.xp(k[0]) : LTB.xp(k[0]).replace(' XP', '') + ' TO ' + LTB.xp(top[0])), 6, 146, 138, 14, 8, green, 'center')),
       l, 62, 150, 166, function () { setMode(s, c[0]); if (c[0] === 'hs') s.picked = 1; H.open({hs: 'startHigh', nfl: 'startRound'}[c[0]] || 'builder'); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': c[1]});
     });
     return {title: 'NEW CAREER', extra: out, back: H.cancelSetup, footer: H.button('CANCEL', 51, 237, 78, 29, H.cancelSetup, 'j-flat')};
@@ -139,7 +140,7 @@
     var s = x.s, y = years(s), name = s.school && s.school.name, squad = High.squadFor(y, root.RBC27CareerBuilder.grade(s));
     var out = text('WHAT YEAR ARE YOU?', 10, 35, 460, 18, 10, gold, 'center');
     CLASS.forEach(function (n, i) {
-      out += H.button(ui.cell(text(n, 4, 6, 105, 16, 10, y === i ? gold : '#fff', 'center') + text('AGE ' + (14 + i), 4, 24, 105, 12, 7, muted, 'center') + ui.para(ABOUT[i], 7, 42, 99, 4, 7, '#fff', 11) + text(High.KIT[i][0] + ' SKILL POINTS', 4, 91, 105, 12, 7, green, 'center')),
+      out += H.button(ui.cell(text(n, 4, 6, 105, 16, 10, y === i ? gold : '#fff', 'center') + text('AGE ' + (14 + i), 4, 24, 105, 12, 7, muted, 'center') + ui.para(ABOUT[i], 7, 42, 99, 4, 7, '#fff', 11) + text(LTB.xp(High.KIT[i][0]), 4, 91, 105, 12, 7, green, 'center')),
         10 + 116 * i, 56, 113, 110, function () { s.year = i; apply(s); }, y === i ? 'j-selected' : 'j-tab', true, {'aria-label': n});
     });
     out += box(10, 172, 228, 58, INK) + text('YOU START ON', 18, 176, 100, 13, 7, muted) + text(High.SQUAD[squad], 18, 190, 212, 18, 11, gold) + text(squad < 2 ? 'Good games get you called up.' : 'Colleges are watching.', 18, 211, 212, 13, 7, '#fff') +
@@ -156,7 +157,7 @@
         text(n > 7 ? 'FREE AGENT' : 'PICKS ' + (n * 32 - 31) + '-' + n * 32, 4, 40, 105, 11, 7, muted, 'center') + ui.para(STORY[n], 6, 54, 101, 3, 7, '#fff', 10)),
       10 + 116 * ((n - 1) % 4), 54 + 89 * Math.floor((n - 1) / 4), 113, 86, function () { pickRound(s, n); }, on ? 'j-selected' : 'j-tab', true, {'aria-label': ROUNDS[n][0]});
     })(i);
-    return {title: 'NFL DRAFT', extra: out, back: function () { H.home('startStage'); }, footer: text(kit(s)[0] + ' skill points go on top', 128, 237, 156, 29, 7, muted, 'center') + H.button('NEXT: YOUR PLAYER', 290, 237, 180, 29, function () { H.open('builder'); }, 'j-primary')};
+    return {title: 'NFL DRAFT', extra: out, back: function () { H.home('startStage'); }, footer: text(LTB.xp(kit(s)[0]) + ' goes on top', 128, 237, 156, 29, 7, muted, 'center') + H.button('NEXT: YOUR PLAYER', 290, 237, 180, 29, function () { H.open('builder'); }, 'j-primary')};
   });
   H.page('startPlace', function (x) {
     var s = x.s, pro = mode(s) === 'nfl', c = fresh(x), o = c && c.offer, club = pro && s.club >= 0 ? root.RBC27Franchise.club(s.club) : null, out = '';
@@ -176,7 +177,7 @@
       out += box(214, 34, 256, 70, INK) + text('CLASS YEAR', 222, 37, 240, 14, 8, gold);
       CLASS.forEach(function (n, i) { out += H.button(n, 220 + 123 * (i % 2), 53 + 25 * Math.floor(i / 2), 120, 23, function () { s.year = i; apply(s); }, years(s) === i ? 'j-selected' : 'j-tab'); });
       out += box(214, 109, 256, 122, INK) + text(o ? 'THE OFFER' : 'PICK A SCHOOL TO SEE THE OFFER', 222, 112, 240, 14, 8, gold);
-      if (o) [['DEPTH CHART', o.position + (o.rank || '?') + '   ' + o.role], ['NOW IN YOUR SPOT', o.veteran || 'OPEN'], ['PROMISE', o.pledge], ['NIL A YEAR', root.LTBMoney.short(c.nil || o.nil)], ['SKILL POINTS', kit(s)[0] + '']].forEach(function (r, i) {
+      if (o) [['DEPTH CHART', o.position + (o.rank || '?') + '   ' + o.role], ['NOW IN YOUR SPOT', o.veteran || 'OPEN'], ['PROMISE', o.pledge], ['NIL A YEAR', root.LTBMoney.short(c.nil || o.nil)], ['TO SPEND', LTB.xp(kit(s)[0])]].forEach(function (r, i) {
         out += text(r[0], 222, 130 + i * 15, 104, 14, 8, muted) + text(r[1], 328, 130 + i * 15, 134, 14, 8, i === 3 ? green : '#fff', 'right');
       });
       if (o && LTB.deals) out += H.button('NEGOTIATE NIL', 222, 206, 240, 22, function () { LTB.deals.schoolTalk(x, c); }, 'j-tab');

@@ -15,7 +15,7 @@
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   var CLASS = ['FRESHMAN', 'SOPHOMORE', 'JUNIOR', 'SENIOR'], SQUAD = ['FRESHMAN TEAM', 'JV', 'VARSITY'];
   var BEHIND = [1.5, 1, .5, 0];            // stars an underclassman still has to grow into
-  var KIT = [[25, 0, 1], [35, 0, 1], [45, 1, 2], [60, 1, 3]]; // skill points, badge boosts, player level
+  var KIT = [[2500, 0, 1], [3500, 0, 1], [4500, 1, 2], [6000, 1, 3]]; // XP, badge boosts, player level
   var CAP = [66, 70, 75, 80];              // most you can buy a skill up to while creating
   var NEED = [0, 60, 68];                  // overall that puts you on JV or varsity by itself
   var OFFER = [30, 20, 8, 0];              // extra interest a school wants before it offers someone this young

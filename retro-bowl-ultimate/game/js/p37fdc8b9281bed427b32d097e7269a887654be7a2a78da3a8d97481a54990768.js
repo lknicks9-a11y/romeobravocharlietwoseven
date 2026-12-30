@@ -103,34 +103,34 @@
   // Handles are made from the school names, so every program gets its own
   // student section, rival fans and beat writer.
   var T = {
-    winBig: ['$SCHOOL ROLLS $OPP $score. $LAST: $yds YDS, $td TD. "THE KID IS DIFFERENT," SAYS COACH $COACH.',
-      '$LAST CARVES UP $OPP IN A $score ROUT. THE $SCHOOL SIDELINE STARTED DANCING IN THE THIRD QUARTER.'],
+    winBig: ['$SCHOOL ROLLS $OPP $score. $LAST: $line. "THE KID IS DIFFERENT," SAYS COACH $COACH.',
+      '$LAST $feat $OPP IN A $score ROUT. THE $SCHOOL SIDELINE STARTED DANCING IN THE THIRD QUARTER.'],
     win: ['$SCHOOL BEATS $OPP $score. $LAST WAS "FINE," PER COACH $COACH, WHICH IS HIGH PRAISE FROM COACH $COACH.',
-      '$SCHOOL HOLDS OFF $OPP, $score. $LAST: $yds YARDS, $td TD.'],
-    loss: ['$OPP TOPS $SCHOOL $score. $LAST: $yds YDS, $td TD. COACH $COACH: "WE\'LL WATCH THE TAPE. ALL OF IT."',
-      '$SCHOOL FALLS TO $OPP, $score. THE BUS RIDE HOME WAS DESCRIBED AS "QUIET, EXCEPT FOR THE KICKER."'],
-    lossBad: ['$OPP BURIES $SCHOOL $score. $LAST THREW $int PICKS AND NOW HAS A PUBLIC RELATIONS PROBLEM.',
+      '$SCHOOL HOLDS OFF $OPP, $score. $LAST: $line.'],
+    loss: ['$OPP TOPS $SCHOOL $score. $LAST: $line. COACH $COACH: "WE\'LL WATCH THE TAPE. ALL OF IT."',
+      '$SCHOOL FALLS TO $OPP, $score. THE BUS RIDE HOME WAS DESCRIBED AS "QUIET, EXCEPT FOR THE $clown."'],
+    lossBad: ['$OPP BURIES $SCHOOL $score. $blame',
       'UGLY ONE: $OPP $score OVER $SCHOOL. SOMEONE BOOED THE BAND. THE BAND DID NOTHING WRONG.'],
     benchedWin: ['$SCHOOL BEATS $OPP $score WITH $LAST ON THE BENCH. HE CLAPPED ENTHUSIASTICALLY. TOO ENTHUSIASTICALLY.'],
     benchedLoss: ['$SCHOOL LOSES TO $OPP $score. FANS CHANT "$LAST" IN THE FOURTH. COACH $COACH DOES NOT LOOK UP.'],
     studentsGood: ['WHOEVER BROUGHT THE CARDBOARD $LAST HEAD TO CLASS: RESPECT', 'NAMING MY FIRSTBORN $LAST. NOT UP FOR DEBATE.',
       '$LAST WALKED PAST ME AT THE DINING HALL AND I FORGOT HOW TO HOLD A TRAY', 'THE LIBRARY WAS EMPTY TODAY. EVERYONE WAS WATCHING $LAST HIGHLIGHTS.'],
-    studentsBad: ['CAN WE TRADE $LAST FOR A KICKER AND A PIZZA VOUCHER', 'I PAID $1,400 FOR A PARKING PASS TO WATCH THAT',
-      'NOT SAYING $LAST IS BAD BUT MY ROOMMATE\'S DOG HAS BETTER POCKET PRESENCE'],
+    studentsBad: ['CAN WE TRADE $LAST FOR A $clown AND A PIZZA VOUCHER', 'I PAID $1,400 FOR A PARKING PASS TO WATCH THAT',
+      'NOT SAYING $LAST IS BAD BUT MY ROOMMATE\'S DOG HAS $asset'],
     oppWin: ['WE\'LL GET YOU NEXT YEAR. ALSO WE WILL NOT, $LAST IS HIM', 'GG. PLEASE TRANSFER TO A DIFFERENT CONFERENCE.'],
-    oppLoss: ['$LAST? NEVER HEARD OF HIM. (WE WILL NEVER STOP TALKING ABOUT THIS)', 'TELL $LAST WE SAID THANKS FOR THE INTERCEPTIONS'],
+    oppLoss: ['$LAST? NEVER HEARD OF HIM. (WE WILL NEVER STOP TALKING ABOUT THIS)', 'TELL $LAST WE SAID THANKS FOR $present'],
     rivalWin: ['RIVALRY WEEK BELONGS TO $SCHOOL. $LAST IS NOW LEGALLY ALLOWED TO NEVER PAY FOR A MEAL IN TOWN.'],
     rivalLoss: ['$OPP WINS THE RIVALRY. $LAST WILL HEAR ABOUT THIS AT EVERY GAS STATION FOR A YEAR.'],
     goalMet: ['COACH $COACH WANTED $goal. $LAST DELIVERED. COACH $COACH WAS SEEN ALMOST SMILING.',
       '$goal: CHECK. THE COACHES\' TRUST IN $LAST IS UP.'],
     goalMissed: ['COACH $COACH ASKED FOR $goal. IT DID NOT HAPPEN. THE FILM SESSION IS EXPECTED TO RUN LONG.',
       'THE ASK WAS $goal. THE COACHES ARE "DISAPPOINTED BUT NOT SURPRISED," WHICH IS WORSE.'],
-    draftUp: ['$LAST UP TO A $draft GRADE. ONE SCOUT: "THE ARM TALENT IS REAL."', 'SCOUTS LIKE WHAT THEY SAW. $LAST CLIMBS TO $draft.'],
+    draftUp: ['$LAST UP TO A $draft GRADE. ONE SCOUT: "THE $talent IS REAL."', 'SCOUTS LIKE WHAT THEY SAW. $LAST CLIMBS TO $draft.'],
     draftDown: ['$LAST SLIDES TO $draft. ONE EXEC: "WE NEED TO SEE MORE." ANOTHER: "WE NEED TO SEE LESS OF THAT."',
       'DRAFT STOCK DOWN: $LAST NOW PROJECTS $draft.'],
     draftNone: ['NO DRAFT GRADE YET FOR $LAST. SCOUTS LIST HIM AS "ONE TO WATCH". THEY WATCH A LOT OF PEOPLE.'],
     campus: ['DINING HALL RENAMES THE TACO LASAGNA "THE $LAST". IT IS STILL BAD.', 'A CAMPUS SQUIRREL HAS BEEN NAMED $LAST. IT IS FASTER THAN HIM.',
-      'THE MARCHING BAND IS WORKING ON A $LAST SONG. IT RHYMES "QUARTERBACK" WITH "SNACK". IT IS A HIT.',
+      'THE MARCHING BAND IS WORKING ON A $LAST SONG. IT RHYMES $rhyme. IT IS A HIT.',
       'STUDENT PAPER RANKS $LAST THE 4TH MOST FAMOUS PERSON ON CAMPUS, BEHIND THE DEAN, THE MASCOT AND A GUY WHO ROLLERBLADES.'],
     date: ['SPOTTED: $LAST AND $gf SPLITTING NACHOS. SOURCES CALL IT "SERIOUS". SOURCES ARE THE NACHO GUY.'],
     bye: ['BYE WEEK. $LAST USED IT TO "REST AND STUDY FILM." HIS ROOMMATE SAYS IT WAS MOSTLY THE FIRST ONE.']
@@ -146,6 +146,17 @@
       yds: num(headline(l).yds, 0), td: num(headline(l).td, 0), int: num(l.int, 0), goal: w.goal ? String(w.goal.label) : '', gf: String(w.gf || '').toUpperCase(),
       draft: draftLabel(w.draft && w.draft.now)
     };
+    // LTB: the same news, told for the position you play.
+    var W = typeof module !== 'undefined' && module.exports ? require('./ltb-words.js') : typeof window !== 'undefined' && window.LTBWords;
+    if (W) {
+      var pos = W.known(l.position || w.position || W.mine()), fit = W.words(pos), picks = pos === 'QB' ? v.int : 0, drops = num(l.fumbles, 0);
+      v.line = W.line(Object.assign({}, l, {position: pos})); v.clown = fit.clown.toUpperCase();
+      ['feat', 'asset', 'talent', 'rhyme'].forEach(function (k) { v[k] = fit[k]; });
+      v.blame = picks ? '$LAST THREW ' + picks + (picks === 1 ? ' PICK' : ' PICKS') + ' AND NOW HAS A PUBLIC RELATIONS PROBLEM.' : '$LAST: ' + v.line + '. NOBODY ON THE BUS WANTED TO TALK ABOUT IT.';
+      v.blame = fill(v.blame, v);
+      // Your own fumbles only count against you if you carry the ball.
+      v.present = picks ? 'THE INTERCEPTION' + (picks === 1 ? '' : 'S') : drops && ['QB', 'RB', 'WR', 'TE'].indexOf(pos) >= 0 ? 'THE FUMBLE' + (drops === 1 ? '' : 'S') : 'THE WIN';
+    }
     function post(k, who, c, list) { out.push({k: k, who: who, c: c, t: fill(pick(list, rnd), v)}); }
     var students = '@' + tag(w.school).slice(0, 16) + '_STUDENTS', oppFans = '@' + tag(w.opp).slice(0, 16) + '_NATION';
     if (!w.played) {
@@ -154,7 +165,7 @@
       post('news', 'HEADLINE', 'gold', l.win ? T.benchedWin : T.benchedLoss);
     } else {
       var r = num(l.rating, 0), margin = num(l.us, 0) - num(l.them, 0);
-      post('news', 'HEADLINE', 'gold', l.win ? (r >= 7 && margin >= 14 ? T.winBig : T.win) : (num(l.int, 0) >= 3 || margin <= -21 ? T.lossBad : T.loss));
+      post('news', 'HEADLINE', 'gold', l.win ? (r >= 7 && margin >= 14 ? T.winBig : T.win) : ((l.position || w.position || 'QB') === 'QB' && num(l.int, 0) >= 3 || margin <= -21 ? T.lossBad : T.loss));
       if (w.rival) post('news', 'RIVALRY', 'red', l.win ? T.rivalWin : T.rivalLoss);
       post('social', students, 'blue', r >= 5 || l.win ? T.studentsGood : T.studentsBad);
       post('social', oppFans, 'red', l.win ? T.oppWin : T.oppLoss);
@@ -193,7 +204,7 @@
 
   function trending(w, s) {
     var out = [], last = tag(w && w.last), avg = s && s.season && s.season.g ? s.season.rating / s.season.g : 0;
-    if (avg >= 7.5 && last) out.push({t: '#' + last + 'FORHEISMAN', c: 'gold'});
+    if (avg >= 7.5 && last) out.push({t: '#' + last + (s && (s.position === 'OL' || s.position === 'K') ? 'FORALLAMERICAN' : 'FORHEISMAN'), c: 'gold'});
     if (w && w.next) out.push({t: '#BEAT' + tag(w.next).slice(0, 12), c: 'white'});
     if (w && w.school) out.push({t: '#' + tag(w.school).slice(0, 14), c: 'white'});
     if (last && avg < 4 && s && s.season && s.season.g >= 2) out.push({t: '#BENCH' + last, c: 'grey'});

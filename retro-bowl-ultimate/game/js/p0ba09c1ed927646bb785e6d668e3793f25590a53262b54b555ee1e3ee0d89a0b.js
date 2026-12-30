@@ -251,7 +251,7 @@
     var current = active();
     for (var slot = 1; slot <= last; slot++) {
       var info = summary(slot);
-      var row = Object.assign({slot: slot, file: fileFor(slot), active: slot === current, empty: !info,
+      var row = Object.assign({slot: slot, file: fileFor(slot), active: slot === current && !erased, empty: !info,
         careerSlot: slot >= CAREER_FIRST, label:label(slot)}, info || {});
       if (kind === 'dynasty' && (row.career || (row.empty && reservedForPlayer(slot)))) continue;
       if (kind === 'career' && !row.careerSlot && !row.career) continue;
@@ -270,7 +270,8 @@
   function markCollegeExit(){
     try{root.sessionStorage.removeItem('rbc27-open-dynasty');root.sessionStorage.removeItem('rbc27-loading-career');root.sessionStorage.setItem('rbc27-college-locked','1');}catch(_){}
   }
-  function select(slot,career,returnToMenu,newPro) {
+  // LTB: force = the player knows the game in play could not be stored, and goes anyway.
+  function select(slot,career,returnToMenu,newPro,force) {
     if (!valid(slot)) return false;
     if (reservedForPlayer(slot) || (career && !root.RBC27Career?.unlocked?.())) return 'locked';
     var pro = !!newPro || isPro(slot);
@@ -280,7 +281,7 @@
     if(C&&!C.fullAllowed()&&C.isCollegeSave(fileFor(slot)))return 'locked';
     var s = storage();
     // Never leave while the current slot still has a write in flight.
-    if (s && s.unsavedWrites()) return 'busy';
+    if (s && !force && s.unsavedWrites()) return 'busy';
     try { root.localStorage.setItem(slotKey(), String(slot)); } catch (_) { return false; }
     // After the reload the home screen goes straight into the dynasty.
     try {
@@ -303,16 +304,25 @@
     return true;
   }
 
-  // The save in play is still held by the game, so erasing it restarts the
-  // page. Resolves false (and changes nothing) while a write is in flight.
-  async function removeActive(slot) {
+  // LTB: deleting the save in play used to save it once more, wait five seconds
+  // and start the page over. Now it is gone at once. The game still has it open,
+  // so it is kept from being written back until the next save is loaded.
+  var erased = false;
+  function removeActive(slot) {
     var s = storage();
-    if (!s || slot !== active() || s.unsavedWrites()) return false;
+    if (!s || slot !== active()) return false;
+    root.LTBSpeed?.abandon(fileFor(slot));
+    erased = true;
+    root.RBC27Career?.hsKeep?.(null, null, fileFor(slot));
+    root.RBC27Career?.prepareNew?.(fileFor(slot), false);
     s.deleteFile(fileFor(slot));
     s.deleteFile('backup_' + fileFor(slot));
-    for (var i = 0; i < 50 && s.unsavedWrites(); i++) await new Promise(function (done) { setTimeout(done, 100); });
-    root.location.reload();
     return true;
+  }
+  // Everything written? Makes a save that was still waiting first.
+  function whenSaved() {
+    if (root.LTBSpeed?.whenSaved) return root.LTBSpeed.whenSaved();
+    return Promise.resolve(!storage()?.unsavedWrites());
   }
 
   // ---- export / import
@@ -392,8 +402,13 @@
   async function store(slot, ini, hs) {
     var s = storage(), name = fileFor(slot);
     if (ini) {
-      if (!s.write(name, ini)) return s.error(name) || 'The save could not be written.';
-      if (!await s.confirmed(name, s.revision(name))) return s.error(name) || 'The save could not be verified.';
+      // LTB: from here on the game may not save the old one over it.
+      if (slot === active()) root.LTBSpeed?.abandon(name);
+      var ok = s.write(name, ini, 'import') && await s.confirmed(name, s.revision(name));
+      if (!ok) {
+        if (slot === active() && !erased) root.LTBSpeed?.abandon('');
+        return s.error(name) || 'The save could not be written.';
+      }
     }
     if (hs && hs.h) root.RBC27Career?.hsKeep?.(hs.h, hs.st, name);
     return null;
@@ -464,6 +479,6 @@
     franchise:franchise, saveFranchise:saveFranchise, isPro:isPro,
     SLOTS:SLOTS, CAREER_FIRST: CAREER_FIRST, label:label,
     enabled: enabled, active: active, list: list, select: select, safeDynastySlot:safeDynastySlot,
-    remove: remove, removeActive: removeActive, exportSlot: exportSlot, exportAll: exportAll, importInto: importInto, summarize: summarize
+    remove: remove, removeActive: removeActive, whenSaved: whenSaved, erased: function () { return erased; }, exportSlot: exportSlot, exportAll: exportAll, importInto: importInto, summarize: summarize
   };
 })(typeof window !== 'undefined' ? window : this);

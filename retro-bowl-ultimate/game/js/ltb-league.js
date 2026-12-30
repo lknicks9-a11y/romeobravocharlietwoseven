@@ -205,12 +205,84 @@
     });
     if (!any) out += text('No games played yet.', 292, 90, 170, 16, 8, muted, 'center');
     [['STANDINGS', 'details', function () { go('lgStand', {lvl: lvl}); }], ['SCORES', 'info', function () { go('lgScores', {lvl: lvl}); }], [pro ? 'PLAYOFF RACE' : 'TOP 25', 'star', function () { go('lgTop', {lvl: lvl}); }],
-      ['PLAYER STATS', 'profile', function () { go('leagueStats', {lvl: lvl}); }], ['TEAM STATS', 'fans', function () { go('teamStats', {lvl: lvl}); }],
-      ['RECORDS', 'medals', function () { go('lgRecords', {lvl: lvl}); }], ['CHAMPIONS', 'cup', function () { go('lgChamps', {lvl: lvl}); }], ['MY STATS', 'condition', function () { S.openMine(); }],
-      ['NEWS', 'morale', function () { if (x.pro) H.open('news'); else { H.close(); root.RBC27News.open(); } }], [pro ? 'SEE COLLEGE' : 'SEE NFL', pro ? 'cup' : 'trophy', function () { f.lvl = pro ? 'c' : 'n'; }]].forEach(function (t, i) {
-      out += ui.tile(t[0], t[1], 10 + 92.5 * (i % 5), 151 + 41 * Math.floor(i / 5), 90, 39, t[2]);
+      ['AWARD RACES', 'medals', function () { go('lgRaces', {lvl: lvl}); }], ['PLAYER STATS', 'profile', function () { go('leagueStats', {lvl: lvl}); }], ['TEAM STATS', 'fans', function () { go('teamStats', {lvl: lvl}); }],
+      ['RECORDS', 'star_b', function () { go('lgRecords', {lvl: lvl}); }], ['CHAMPIONS', 'cup', function () { go('lgChamps', {lvl: lvl}); }], ['MY STATS', 'condition', function () { S.openMine(); }],
+      ['NEWS', 'morale', function () { if (x.pro) H.open('news'); else { H.close(); root.RBC27News.open(); } }], [x.pro ? 'NFL TOP 100' : 'DRAFT BOARD', 'details', function () { H.open('rankings'); }], [pro ? 'SEE COLLEGE' : 'SEE NFL', pro ? 'cup' : 'trophy', function () { f.lvl = pro ? 'c' : 'n'; }]].forEach(function (t, i) {
+      out += ui.tile(t[0], t[1], 10 + 77 * (i % 6), 151 + 41 * Math.floor(i / 6), 75, 39, t[2]);
     });
     return {title: pro ? 'NFL LEAGUE' : 'COLLEGE LEAGUE', extra: out, destinations: true, unread: H.inbox(x).unread};
+  });
+
+  // ---- Award races ---------------------------------------------------------------------
+  // Who would win if the vote were today. The same numbers decide the real vote.
+  var AWARD_ABOUT = {heisman: ['HEISMAN', 'Best player in college football'], maxwell: ['MAXWELL', 'Best all-around player'], camp: ['WALTER CAMP', 'Player of the year'], appoy: ['AP PLAYER', 'Player of the year, by the writers'], obrien: ["O'BRIEN", 'Best quarterback'], unitas: ['UNITAS', 'Best senior quarterback'],
+    doak: ['DOAK WALKER', 'Best running back'], biletnikoff: ['BILETNIKOFF', 'Best receiver'], mackey: ['MACKEY', 'Best tight end'], outland: ['OUTLAND', 'Best lineman'], joemoore: ['RIMINGTON', 'Best center'], nagurski: ['NAGURSKI', 'Best defender'], bednarik: ['BEDNARIK', 'Defensive player of the year'],
+    lombardi: ['LOMBARDI', 'Best in the trenches'], hendricks: ['HENDRICKS', 'Best defensive end'], butkus: ['BUTKUS', 'Best linebacker'], thorpe: ['THORPE', 'Best defensive back'], groza: ['GROZA', 'Best kicker'], alexander: ['ALEXANDER', 'Best freshman'],
+    mvp: ['MVP', 'Most valuable player'], opoy: ['OFFENSIVE POY', 'Best on offense, not counting the MVP'], dpoy: ['DEFENSIVE POY', 'Best on defense'], oroy: ['OFF. ROOKIE', 'Best first-year player on offense'], droy: ['DEF. ROOKIE', 'Best first-year player on defense'],
+    passing: ['PASSING', 'Most passing yards'], rushing: ['RUSHING', 'Most rushing yards'], receiving: ['RECEIVING', 'Most receiving yards'], sacks: ['SACKS', 'Most sacks'], picks: ['PICKS', 'Most interceptions']};
+  var AWARD_ORDER = {c: ['heisman', 'maxwell', 'camp', 'appoy', 'obrien', 'unitas', 'doak', 'biletnikoff', 'mackey', 'outland', 'joemoore', 'nagurski', 'bednarik', 'lombardi', 'hendricks', 'butkus', 'thorpe', 'groza', 'alexander'], n: ['mvp', 'opoy', 'dpoy', 'oroy', 'droy', 'passing', 'rushing', 'receiving', 'sacks', 'picks']};
+  var raceField = {k: ''}, RACE_FROM = 4;
+  function races(lvl, x, w) {
+    var k = lvl + stamp();
+    if (raceField.k === k) return raceField.v;
+    var Life = LTB.life, v = lvl === 'c' ? Life.collegeField(x) : Life.proRaces(Life.proPlayers(), function (club) { var t = w.teams[club]; return t ? pct(t.w, t.l, t.t) || (t.g ? 0 : .5) : .5; }), out = {};
+    var mine = lvl === 'n' && x.pro && x.pro.player ? x.pro.player.id : null, pool = lvl === 'c' ? S.pool('c', S.nowYear('c')) : [];
+    AWARD_ORDER[lvl].forEach(function (id) {
+      var list = (v.best[id] || []).slice(), at = list.findIndex(function (p) { return p.me || mine != null && p.id === mine; }), share = Life.ballots(list, v.worth[id] || function () { return 0; }, 8);
+      if (!list.length) return;
+      function shape(p, i) {
+        var uid = p.uid != null ? num(p.uid) : p.club, q = lvl === 'c' ? pool.find(function (o) { return o.n === p.n && num(o.club) === uid; }) : p, st = lvl === 'n' && Life.PRO[id] !== 1 && Life.PRO[id];
+        return {n: p.n, pos: p.pos, club: uid, id: q ? q.id : null, me: i === at, place: i + 1, share: share[i] || 0, line: st ? num(v.worth[id](p)).toLocaleString('en-US') + ' ' + st[2] : p.line || (lvl === 'n' && root.RBC27Awards.statLine ? root.RBC27Awards.statLine({pos: p.pos, s: p.s || {}}) : '')};
+      }
+      out[id] = {top: list.slice(0, 8).map(shape), me: at < 0 ? null : shape(list[at], at), crown: lvl === 'n' && Life.PRO[id] !== 1};
+    });
+    raceField = {k: k, v: out};
+    return out;
+  }
+  // The surname, without a Jr. or a III.
+  function last(n) { var p = String(n).trim().split(/ +/); if (p.length > 2 && /^(jr|sr|i{1,3}|iv|v)\.?$/i.test(p[p.length - 1])) p.pop(); return p[p.length - 1]; }
+  // Last time you looked, for the arrows. Kept per level: {k: week, now: {award: names}, was: {...}, wk}.
+  function trend(x, lvl, list, week) {
+    var l = LTB.mem(x.s), all = l.race || (l.race = {}), r = all[lvl], now = {};
+    Object.keys(list).forEach(function (id) { now[id] = list[id].top.map(function (p) { return p.n; }); });
+    var y = String(week).split(':')[0];
+    if (!r || String(r.k).split(':')[0] !== y) r = all[lvl] = {k: week, now: now, was: null, wk: 0};
+    else if (r.k !== week) r = all[lvl] = {k: week, now: now, was: r.now, wk: num(String(r.k).split(':')[1])};
+    return r;
+  }
+  H.page('lgRaces', function (x) {
+    if (x.preview || x.setup) return S.noLeague();
+    var f = H.frame(), lvl = level(f, x), pro = lvl === 'n', w = world(lvl), foot = toggle(f, lvl, ['award', 'page']), out = '';
+    if (!w) return Object.assign(waiting('AWARD RACES'), {footer: foot});
+    var week = w.now, title = pro ? 'NFL AWARD RACES' : 'COLLEGE AWARD RACES', list = null;
+    if (week >= RACE_FROM || pro && w.over) try { list = races(lvl, x, w); } catch (e) { C.warn('award races', e); }
+    var ids = list ? AWARD_ORDER[lvl].filter(function (id) { return list[id]; }) : [];
+    if (!ids.length) return {title: title, extra: box(10, 40, 460, 180, INK) + ui.sprite('cup', 218, 68, 44) + text('THE RACES OPEN IN WEEK ' + RACE_FROM, 20, 126, 440, 20, 11, gold, 'center') + text('Voters want to see a few games first.', 20, 150, 440, 16, 8, muted, 'center'), footer: foot};
+    var seen = trend(x, lvl, list, (pro ? w.year : num(x.m.gmlyear)) + ':' + week), per = 10, pages = Math.ceil(ids.length / per);
+    // Open on the race you are closest to winning.
+    var pick = ids.indexOf(f.award) >= 0 ? f.award : ids.slice().sort(function (a, b) { return (list[a].me ? list[a].me.place : 999) - (list[b].me ? list[b].me.place : 999) || ids.indexOf(a) - ids.indexOf(b); })[0];
+    if (!f.award) { f.award = pick; f.page = null; }
+    var page = Math.max(0, Math.min(pages - 1, f.page == null ? Math.floor(ids.indexOf(pick) / per) : f.page)), race = list[pick], won = null;
+    ids.slice(page * per, page * per + per).forEach(function (id, i) {
+      var r = list[id], me = r.me && r.me.place <= 25 ? '#' + r.me.place : '';
+      out += H.button(ui.cell(one(AWARD_ABOUT[id][0], 5, 0, 78, 17.5, Math.min(7.2, 74 / ui.wide(AWARD_ABOUT[id][0])), id === pick ? gold : '#fff') + one(me || last(r.top[0].n), 78, 0, 51, 17.5, me ? 8 : Math.min(6, 50 / ui.wide(last(r.top[0].n))), me ? green : muted, 'right')), 10, 34 + 19.7 * i, 134, 18.6, function () { f.award = id; }, id === pick ? 'j-selected' : 'j-tab', true, {'aria-label': AWARD_ABOUT[id][0]});
+    });
+    try { won = ((LTB.life.awardBook(x.s).win || {})[(pro ? 'n' : 'c') + (pro ? w.year : x.m.gmlyear)] || []).find(function (r) { return r[0] === pick; }); } catch (_) {}
+    out += box(148, 34, 322, 24, INK) + text(AWARD_ABOUT[pick][0], 154, 35, 150, 13, 9, gold) + text(AWARD_ABOUT[pick][1], 154, 47, 200, 10, 7, muted) + text(won ? 'WINNER: ' + S.brief(won[1], 90, 7) : race.crown ? 'LEADERS' : 'IF THE VOTE WERE TODAY', 340, 35, 124, 12, 7, won ? green : '#fff', 'right') +
+      text(seen.was ? 'ARROWS: SINCE WEEK ' + seen.wk : 'WEEK ' + week, 340, 46, 124, 10, 6.4, muted, 'right');
+    var rows = race.top.slice(0, 7), was = seen.was && seen.was[pick] || null;
+    if (race.me && race.me.place > 7) rows = rows.slice(0, 6).concat(race.me);
+    rows.forEach(function (p, i) {
+      var y = 60 + 24.5 * i, old = was ? was.indexOf(p.n) + 1 : 0, up = !was ? '' : !old ? p.place <= 8 ? 'NEW' : '' : old > p.place ? '+' + (old - p.place) : old < p.place ? '-' + (p.place - old) : '';
+      out += box(148, y, 322, 23.3, p.me ? SEL : i % 2 ? INK : STRIP) + text(p.place, 150, y, 17, 23.3, p.place > 99 ? 7 : 10, p.place === 1 ? gold : '#fff', 'center') + text(up, 166, y, 18, 23.3, 6, up[0] === '-' ? red : green, 'center') + mark(lvl, p.club, 185, y + 2.5, 18) +
+        text(S.brief(p.n, 134, 8.4), 207, y + 1.5, 136, 12, 8.4, p.me ? gold : '#fff') + text(p.pos, 346, y + 1.5, 24, 12, 7, muted) + text(p.line.replace(/ · /g, ', '), 207, y + 12.5, race.crown ? 136 : 178, 10, 6.6, muted);
+      if (race.crown) out += text(p.line, 344, y, 118, 23.3, 10, i ? '#fff' : gold, 'right');
+      else out += box(390, y + 9, 42, 5, '#4d3c62') + box(390, y + 9, Math.max(1, 42 * p.share / 100), 5, i ? green : gold) + text(p.share ? p.share + '%' : '<1%', 432, y, 32, 23.3, 8.4, i ? '#fff' : gold, 'right');
+      if (p.id != null) out += H.button('', 148, y, 322, 23.3, function () { S.openCard(lvl, p.id); }, 'j-quiet', false, {'aria-label': p.n});
+    });
+    if (pages > 1) foot += H.button(page ? 'MORE: FIRST ' + per : 'MORE AWARDS', 220, 237, 118, 29, function () { f.page = (page + 1) % pages; }, 'j-tab');
+    foot += H.button('MY TROPHIES', 342, 237, 128, 29, function () { H.open('trophies'); }, 'j-tab');
+    return {title: title, extra: out, footer: foot};
   });
 
   // ---- Standings -----------------------------------------------------------------------

@@ -109,6 +109,7 @@
   // still own their costs, eligibility and results.
   H.page('hub',x=>{
     const r=root.RBC27CareerPractice.rotation(x),p=r.plan,inbox=H.inbox(x),next=desk(x);
+    root.LTB?.gameToast?.(x); // LTB: what the last game paid
     if(!x.j.opening||x.j.opening.key!==x.key)x.j.opening=snapshot(x);
     const opp=matchup(x),action=weekAction(x,p,opp,next);
     const inSeason=action.regular;
@@ -307,7 +308,9 @@
     // The player's own story of the week.
     const head=x.j.covers?.[0];
     out+=box(10,98,180,133)+portrait(x,18,104,60)+t(name(x).toUpperCase(),84,108,102,14,8,gold)+t(role(x,rotation(x)),84,123,102,12,7,muted)+
-      H.ui.para(head?.title||'Practice, games and friends move these numbers each week.',18,170,166,4,7,'#fff',12);
+      H.ui.para(head?.title||'Practice, games and friends move these numbers each week.',18,170,166,3,7,'#fff',12);
+    const paid=root.LTB?.mem(x.s).last?.xp;
+    if(paid&&!x.preview)out+=btn('LAST GAME  +'+root.LTB.xp(paid),'attributes',16,206,168,22,'j-primary');
     out+=box(196,98,274,133)+t('THIS WEEK',204,101,120,13,8,gold);
     [['OVR','ovr','details'],['COACH TRUST','trust','profile'],['MOOD','mood','morale'],['BANK','money','store']].forEach(([label,k,icon],i)=>{
       const y=118+i*27,a=r?.before[k],b=r?.now[k],n=r?b-a:0,money=k==='money';

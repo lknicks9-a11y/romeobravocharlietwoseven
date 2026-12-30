@@ -14,17 +14,18 @@
 
   // ---- Economy ----------------------------------------------------------------
   var RULES = {
-    startSP: 60,          // skill points for a new player
+    // XP buys skill. It was called skill points; one old point is 100 XP.
+    startSP: 6000,        // XP for a new player
     startBP: 1,           // badge boosts for a new player
-    gameSP: 2,            // every game
-    greatSP: 4,           // a game rated 8 or better
-    eliteSP: 6,           // a game rated 12 or better
-    levelSP: 2,           // each player level
+    gameXP: 120,          // every game...
+    ratingXP: 32,         // ...plus this for each point of your game rating...
+    winXP: 60,            // ...plus this for a win
+    levelSP: 200,         // each player level
     fiveLevelBP: 1,       // a badge boost every fifth level
     greatRating: 8,
     eliteRating: 12,
     createCap: {hs: 80, college: 83, nfl: 86}, // highest rating you can buy while creating a player
-    styleSwitchSP: 20,    // change playstyle after creation
+    styleSwitchSP: 2000,    // change playstyle after creation
     // Badges are earned by making the play. XP each tier needs, and the rating
     // it checks. A good game is about 8 XP a badge: Bronze takes 6 of them,
     // Hall of Fame most of a career, Legend all of a great one.
@@ -36,9 +37,12 @@
   };
   var TIERS = ['BRONZE', 'SILVER', 'GOLD', 'HALL OF FAME', 'LEGEND'];
   var TIER_COLOR = ['#cd8a4b', '#cfd6e4', '#ffd24a', '#d58bff', '#6ff3ff'];
-  // Price of the next +1 in a skill, by its current rating. Going from good
-  // to great costs far more than going from average to good.
-  function skillCost(rating) { return rating >= 95 ? 12 : rating >= 90 ? 8 : rating >= 85 ? 5 : rating >= 80 ? 3 : rating >= 70 ? 2 : 1; }
+  // Price in XP of the next +1 in a skill, by its current rating. Like NBA 2K,
+  // every point costs more than the one before it: 7% more up to 80, then 10%
+  // more each time, so going from 90 to 91 costs five times what 70 to 71 does.
+  function skillCost(rating) { var r = Number(rating) || 0; return Math.max(30, Math.round(83 * Math.pow(1.07, Math.min(r, 80) - 60) * Math.pow(1.1, Math.max(0, r - 80)) / 5) * 5); }
+  // What a game pays, and what for.
+  function gamePay(rating, win) { var play = Math.round((RULES.gameXP + Math.max(0, rating) * RULES.ratingXP) / 5) * 5; return {play: play, win: win ? RULES.winXP : 0}; }
   // Career stages. Each one raises the ceiling on every skill. A stage needs
   // all its numbers, or its shortcut (or). big: major awards won.
   var STAGES = [
@@ -58,7 +62,7 @@
     WR: [['yards', 700, 800, 'RECEIVING YARDS'], ['touchdowns', 6, 6, 'TOUCHDOWN CATCHES']], TE: [['yards', 450, 550, 'RECEIVING YARDS'], ['touchdowns', 4, 5, 'TOUCHDOWN CATCHES']],
     DL: [['sacks', 5, 6, 'SACKS'], ['tackles', 30, 35, 'TACKLES']], LB: [['tackles', 60, 75, 'TACKLES'], ['sacks', 3, 3, 'SACKS']], DB: [['int', 3, 3, 'INTERCEPTIONS'], ['tackles', 35, 45, 'TACKLES']],
     S: [['tackles', 45, 60, 'TACKLES'], ['int', 2, 3, 'INTERCEPTIONS']], OL: [['games', 11, 15, 'GAMES PLAYED']], K: [['games', 11, 15, 'GAMES PLAYED']]};
-  var GOAL_SP = 10, SWEEP_SP = 10;
+  var GOAL_SP = 1000, SWEEP_SP = 1000;
   // Level 1 needs 125 XP to clear, each level after that 25 more.
   function levelAt(xp) {
     var level = 1, left = Math.max(0, Number(xp) || 0), need = 125;
@@ -303,7 +307,7 @@
     DYES[id].rgb = DYES[id].c.map(function (hex) { return hex.match(/../g).map(function (h) { return parseInt(h, 16); }); });
   });
 
-  var api = {RULES: RULES, TIERS: TIERS, TIER_COLOR: TIER_COLOR, skillCost: skillCost, levelAt: levelAt, STAGES: STAGES, SIGNATURE: SIGNATURE, growLimit: growLimit, MAJOR: MAJOR, GOALS: GOALS, GOAL_SP: GOAL_SP, SWEEP_SP: SWEEP_SP,
+  var api = {RULES: RULES, TIERS: TIERS, TIER_COLOR: TIER_COLOR, skillCost: skillCost, gamePay: gamePay, levelAt: levelAt, STAGES: STAGES, SIGNATURE: SIGNATURE, growLimit: growLimit, MAJOR: MAJOR, GOALS: GOALS, GOAL_SP: GOAL_SP, SWEEP_SP: SWEEP_SP,
     PLAYSTYLES: PLAYSTYLES, BADGES: BADGES, POSITION_BADGES: POSITION_BADGES, ICONS: ICONS,
     HAIR: HAIR, DYES: DYES};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

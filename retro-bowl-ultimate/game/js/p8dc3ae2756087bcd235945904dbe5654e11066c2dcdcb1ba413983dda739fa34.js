@@ -7,7 +7,7 @@
   var skills = {skill:'SKILL', strength:'STRENGTH', speed:'SPEED', stamina:'STAMINA'};
   var variants = {QB:['laser','escape'], RB:[''], WR:['','hands'], TE:['','block'],
     OL:[''], DL:[''], OLB:[''], MLB:[''], DB:[''], S:[''], K:['']};
-  var rules = {attributeCost:8, eliteCost:40, generationalCost:72, eliteGames:6, generationalGames:18, strongGrade:8};
+  var rules = {attributeCost:800, eliteCost:4000, generationalCost:7200, eliteGames:6, generationalGames:18, strongGrade:8};
 
   function whole(value) {
     var n = Number(value);
@@ -18,8 +18,9 @@
   }
   function progress(s, initialBalance) {
     var old = s.development, result = {
-      // LTB: one old development point is worth four skill points.
-      ltb: 1, points: old && old.ltb ? whole(old.points) : 60 + 4*(old ? whole(old.points) : initialBalance ?? games(s)),
+      // LTB: points are XP. One skill point of an older save is 100 XP, and one
+      // development point from before that was worth four of those.
+      ltb: 2, points: old?.ltb === 2 ? whole(old.points) : old?.ltb ? 100*whole(old.points) : 6000 + 400*(old ? whole(old.points) : initialBalance ?? games(s)),
       floors: {}, gem: typeof old?.gem === 'string' ? old.gem : '',
       lastGame: old?.lastGame, lastPractice: old?.lastPractice
     };
@@ -33,7 +34,7 @@
     // CareerLife.game has already counted this appearance in the season log.
     var d = progress(s,Math.max(0,games(s)-1));
     if (d.lastGame === key) return false;
-    if(!root?.LTB)d.points += Number(line.rating) >= rules.strongGrade ? 8 : 4; // LTB.played pays every game
+    if(!root?.LTB)d.points += Number(line.rating) >= rules.strongGrade ? 800 : 400; // LTB.played pays every game
     d.lastGame = key;
     s.development = d;
     root?.RBC27CareerBuilder?.recordGame(s,line);
@@ -43,7 +44,7 @@
   function earnPractice(s, key) {
     var d = progress(s);
     if (s.action?.key !== key || s.action.id !== 'scrimmage' || !s.action.correct || d.lastPractice === key) return false;
-    d.points+=1;
+    d.points+=100;
     d.lastPractice = key;
     s.development = d;
     root?.RBC27CareerBuilder?.train(s,'position',2);
@@ -166,7 +167,7 @@
       var s=C.state(m), p=C.player(m), G=root.RBC27RecruitGems;
       if (!s || !C.exists(p)) return '';
       var d=progress(s), h=ui.frame(14,70,452,91,'ATTRIBUTES');
-      h += ui.text(25,80,d.points+' SKILL POINTS',410,'rbc-ui-gold');
+      h += ui.text(25,80,d.points.toLocaleString('en-US')+' XP',410,'rbc-ui-gold');
       Object.entries(skills).forEach(function (entry,i) {
         var key=entry[0], x=25+(i%2)*220, y=98+Math.floor(i/2)*28;
         var current=whole(C.get(p,key)), max=whole(C.get(p,'max_'+key)) || 10;

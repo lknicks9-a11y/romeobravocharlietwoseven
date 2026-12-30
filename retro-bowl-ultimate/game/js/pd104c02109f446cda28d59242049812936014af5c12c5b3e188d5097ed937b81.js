@@ -74,7 +74,7 @@
     ], {harmony:4,stress:-2}],
     ['MAKE HER LAUGH', [
       ['I pulled a muscle waving.', 'Did you at least make the wave back to the bench?'],
-      ['Coach said to work on us.', 'I bet he said "your routes" and you heard what you wanted.'],
+      ['Coach said to work on us.', 'I bet he said "$workon" and you heard what you wanted.'],
       ['Are we film official?', 'Yes. I circled you in red and drew several little hearts.']
     ], {harmony:2,joy:5}],
     ['SAY SOMETHING SWEET', [
@@ -101,7 +101,7 @@
     ['PICNIC',12,{harmony:9,focus:4},'You got the good bench. The ducks got lunch.','gfDucks'],
     ['DANCE LESSON',20,{harmony:7,belief:6},'You got the steps right once. Nobody filmed it.','gfDance'],
     ['SUNSET WALK',0,{harmony:6,stress:-9},'You took the long route back.','gfSunset'],
-    ['MEET THE FAMILY',0,{harmony:8,family:6},'She found the family tape of your first touchdown.','gfFamily'],
+    ['MEET THE FAMILY',0,{harmony:8,family:6},'She found the family tape of your first $firsts.','gfFamily'],
     ['MOVIE SYNC',0,{harmony:6,joy:5},'You hit play together. Almost.','gfMovie',true],
     ['CO-OP NIGHT',0,{harmony:7,stress:-5},'One puzzle left and both controllers survived.','gfGame',true],
     ['PLAYLIST SWAP',0,{harmony:7,focus:4},'Two playlists, one suspiciously identical love song.','gfSongs',true],

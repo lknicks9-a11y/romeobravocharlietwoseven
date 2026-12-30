@@ -229,6 +229,7 @@
     var w = ev.when || {};
     var in2 = function (r, v) { return !r || (v >= r[0] && v <= r[1]); };
     if (!in2(w.year, ctx.year) || !in2(w.week, ctx.week)) return false;
+    if (w.pos && w.pos.indexOf(s.position || 'QB') < 0) return false; // LTB: only for those positions
     if (w.single && s.romance.status === 'dating') return false;
     if (w.dating && s.romance.status !== 'dating') return false;
     if (w.minClout != null && s.clout < w.minClout) return false;

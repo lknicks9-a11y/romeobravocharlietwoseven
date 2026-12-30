@@ -379,7 +379,7 @@
   function rankLink(y){
     try{
       const r=root.LTB.life.recruiting(o.h).rank;
-      return UI.button(r.wait?'NOT RANKED YET':'#'+r.nat+' NATIONAL',{cls:'rbc-ui-pick',attrs:{'data-act':'rankings',style:at(354,y,113,16)+';font-size:'+gp(8)}});
+      return UI.button(r.wait?'NOT RANKED YET':'#'+r.nat.toLocaleString('en-US')+(r.nat>999?' IN USA':' NATIONAL'),{cls:'rbc-ui-pick',attrs:{'data-act':'rankings',style:at(354,y,113,16)+';font-size:'+gp(8)}});
     }catch(_){return '';}
   }
   function boardView() {

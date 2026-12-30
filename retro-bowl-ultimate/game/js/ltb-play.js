@@ -23,7 +23,7 @@
     speed: [.1, 'TOP SPEED'], acceleration: [.1, 'BURST'], agility: [.1, 'DODGE DIVING TACKLES'], strength: [.14, 'CONTACT POWER'], balance: [.16, 'STAY ON YOUR FEET'],
     stamina: [.3, 'ENERGY'], jumping: [.12, 'JUMP AND CATCH HEIGHT'], durability: [.45, 'FEWER INJURIES'], recovery: [.35, 'FASTER HEALING'],
     awareness: [.08, 'SKILL ON EVERY PLAY'], mentality: [.05, 'SKILL ON EVERY PLAY'], footballIQ: [.06, 'SKILL ON EVERY PLAY'], composure: [.12, 'CLOSE 4TH QUARTERS'], discipline: [.06, 'HOLD ONTO THE BALL'],
-    workEthic: [.5, 'CHANCE OF +1 SP A GAME'], leadership: [.07, 'TEAMMATES BLOCK LONGER'], confidence: [.05, 'SKILL ON EVERY PLAY'], toughness: [.45, 'LESS HURT BY INJURIES'], playbook: [.05, 'SKILL ON EVERY PLAY'],
+    workEthic: [.5, 'CHANCE OF +100 XP A GAME'], leadership: [.07, 'TEAMMATES BLOCK LONGER'], confidence: [.05, 'SKILL ON EVERY PLAY'], toughness: [.45, 'LESS HURT BY INJURIES'], playbook: [.05, 'SKILL ON EVERY PLAY'],
     shortAccuracy: [.75, 'FEWER SHORT MISSES'], mediumAccuracy: [.75, 'FEWER MEDIUM MISSES'], deepAccuracy: [.75, 'FEWER DEEP MISSES'], throwPower: [.12, 'THROW DISTANCE AND SPEED'], pocketPresence: [.12, 'LINE HOLDS LONGER'],
     onTheRun: [.6, 'FEWER MISSES ON THE MOVE'], decisions: [.5, 'FEWER TIPPED PICKS'],
     vision: [.14, 'BIGGER RUNNING LANES'], carrying: [.14, 'HOLD ONTO THE BALL'], trucking: [.2, 'BREAK TACKLES'], elusiveness: [.16, 'DODGE DIVING TACKLES'], stiffArm: [.4, 'EXTRA STIFF ARM'], catching: [.14, 'CATCH RADIUS'],

@@ -361,8 +361,10 @@
       else if(v>=13&&v<18&&Math.abs(u-16)<=2&&r>135&&b>90&&b>g+10&&!lips.includes(v))lips.push(v);
       if(now)pixels.set(now,k);
     }
+    const jaw=root.LTBBeard?.before(pixels,w,a,shape);
     root.LTB?.style?.paintTats(pixels,w,a,skin);
     root.LTB?.paintHair(pixels,w,a,shape);
+    root.LTBBeard?.after(pixels,w,a,jaw,root.LTB?.beardDye(a));
     LG?.paintDoll(pixels,{h:source.height,arms:arms,lips:lips,face:shape,skin:shape?.skin||skin,kit:colors,gear:gear});
     c.putImageData(image,0,0);
     return source;
@@ -463,7 +465,7 @@
     function confirm(){
       // The barber shop may have changed the hair since this draft began.
       var kept=B.build(x.s).look||{};
-      B.build(x.s).look={...a,ltbHair:kept.ltbHair,ltbDye:kept.ltbDye};
+      B.build(x.s).look={...a,ltbHair:kept.ltbHair,ltbDye:kept.ltbDye,ltbBeard:kept.ltbBeard,ltbBeardDye:kept.ltbBeardDye};
       defaults(x.s,x.p);
       if(x.p!=null)B.sync(x.s,x.m,x.p);
       H.save();H.back();

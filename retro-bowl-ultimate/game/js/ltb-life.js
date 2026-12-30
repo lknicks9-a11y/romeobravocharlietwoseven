@@ -329,16 +329,19 @@
     }).filter(function (p) { return p.pts > 0; });
     var pts = function (p) { return p.pts; }, idx = function (p) { return p.idx; }, off = function (p) { return 'QB RB WR TE'.indexOf(p.g) >= 0; };
     var def = function (p) { return ['DL', 'LB', 'DB', 'S'].indexOf(p.g) >= 0; }, at = function (g) { return function (p) { return g.indexOf(p.g) >= 0; }; };
-    var line = ranked(all, at(['OL']), pts);
-    var best = {
-      maxwell: ranked(all, off, idx), camp: ranked(all, off, function (p) { return p.pts * (.6 + .6 * (p.win == null ? .5 : p.win)); }), appoy: ranked(all, off, function (p) { return p.idx * (.95 + .1 * (p.win == null ? .5 : p.win)); }),
-      obrien: ranked(all, at(['QB']), pts), unitas: ranked(all, function (p) { return p.g === 'QB' && p.senior; }, pts), doak: ranked(all, at(['RB']), pts), biletnikoff: ranked(all, at(['WR']), pts),
-      mackey: ranked(all, at(['TE']), pts), outland: line, joemoore: line.slice(1), lombardi: ranked(all, at(['DL']), pts), nagurski: ranked(all, def, idx), bednarik: ranked(all, def, function (p) { return p.idx * (.9 + .2 * (p.win == null ? .5 : p.win)); }),
-      hendricks: ranked(all, at(['DL']), function (p) { return num((p.s || {}).sacks) * 10 + p.pts / 100; }), butkus: ranked(all, at(['LB']), pts), thorpe: ranked(all, at(['DB', 'S']), idx),
-      groza: ranked(all, at(['K']), pts), alexander: ranked(all, function (p) { return p.fr; }, idx)
-    };
+    // Who is eligible, and what the voters look at.
+    var rules = {
+      maxwell: [off, idx], camp: [off, function (p) { return p.pts * (.6 + .6 * (p.win == null ? .5 : p.win)); }], appoy: [off, function (p) { return p.idx * (.95 + .1 * (p.win == null ? .5 : p.win)); }],
+      obrien: [at(['QB']), pts], unitas: [function (p) { return p.g === 'QB' && p.senior; }, pts], doak: [at(['RB']), pts], biletnikoff: [at(['WR']), pts],
+      mackey: [at(['TE']), pts], outland: [at(['OL']), pts], joemoore: [at(['OL']), pts], lombardi: [at(['DL']), pts], nagurski: [def, idx], bednarik: [def, function (p) { return p.idx * (.9 + .2 * (p.win == null ? .5 : p.win)); }],
+      hendricks: [at(['DL']), function (p) { return num((p.s || {}).sacks) * 10 + p.pts / 100; }], butkus: [at(['LB']), pts], thorpe: [at(['DB', 'S']), idx],
+      groza: [at(['K']), pts], alexander: [function (p) { return p.fr; }, idx]
+    }, best = {}, worth = {};
+    Object.keys(rules).forEach(function (id) { best[id] = ranked(all, rules[id][0], rules[id][1]); worth[id] = rules[id][1]; });
+    best.joemoore = best.joemoore.slice(1); // the best one takes the Outland
     var rows = [], mine = [];
     if (heisman && heisman[0]) best.heisman = heisman.map(function (h) { return all.find(function (p) { return p.n === h.n && Number(p.uid) === Number(h.uid); }) || h; });
+    if (best.heisman) worth.heisman = function (p) { var h = heisman.find(function (v) { return v.n === p.n && Number(v.uid) === Number(p.uid); }); return h ? num(h.pts) : 0; };
     ['heisman'].concat(Object.keys(best).filter(function (k) { return k !== 'heisman'; })).forEach(function (id) {
       var list = best[id];
       if (!list || !list[0]) return;
@@ -352,7 +355,7 @@
       if (place < size * 3) mine.push({a: 'aa' + (1 + Math.floor(place / size)), r: 'WON', d: me.line || ''});
       if (conf < size * 2) mine.push({a: 'conf' + (1 + Math.floor(conf / size)), r: 'WON', d: me.line || ''});
     }
-    return {rows: rows, mine: mine};
+    return {rows: rows, mine: mine, best: best, worth: worth};
   }
   // Schools below the top level vote on their own trophies.
   function smallTrophies(tier, group, avg, games, freshman) {
@@ -364,6 +367,27 @@
     if (avg >= 9.5) out.push({a: 'smallaa', r: 'WON'});
     if (avg >= 8) out.push({a: avg >= 9 ? 'conf1' : 'conf2', r: 'WON'});
     return out;
+  }
+  // The NFL races while the season is on, by the league's own rules: points, and
+  // for the MVP his team's record and his position too. share(club): 0 to 1.
+  var PRO = {mvp: 1, opoy: 1, dpoy: 1, oroy: 1, droy: 1, passing: ['yards', ['QB'], 'YDS'], rushing: ['rush_yards', ['QB', 'RB'], 'YDS'], receiving: ['yards', ['WR', 'TE', 'RB'], 'YDS'], sacks: ['sacks', ['DL', 'LB', 'DB', 'S'], 'SACKS'], picks: ['int', ['DB', 'S', 'LB', 'DL'], 'INT']};
+  function proRaces(players, share) {
+    var pts = {}, all = players.filter(function (p) { var g = GROUP[p.pos]; return g && g !== 'OL' && g !== 'K'; });
+    function off(p) { return 'QB RB WR TE'.indexOf(GROUP[p.pos]) >= 0; }
+    all.forEach(function (p) { var st = p.s || {}; pts[p.id] = off(p) ? A.points({pos: p.pos, s: st}) : num(st.tackles) * .4 + num(st.sacks) * 6 + num(st.int) * 8; });
+    function by(p) { return pts[p.id]; }
+    function mvp(p) { return by(p) * (.6 + .6 * share(p.club)) * ({QB: 1, RB: .85, WR: .75, TE: .75}[p.pos] || .6); }
+    all = all.filter(function (p) { return by(p) > 0; });
+    var best = {mvp: ranked(all, function () { return true; }, mvp)}, worth = {mvp: mvp, opoy: by, dpoy: by, oroy: by, droy: by}, top = best.mvp[0];
+    best.opoy = ranked(all, function (p) { return off(p) && p !== top; }, by); best.dpoy = ranked(all, function (p) { return !off(p); }, by);
+    best.oroy = ranked(all, function (p) { return p.rookie && off(p); }, by); best.droy = ranked(all, function (p) { return p.rookie && !off(p); }, by);
+    Object.keys(PRO).forEach(function (id) { var r = PRO[id]; if (r === 1) return; worth[id] = function (p) { return num((p.s || {})[r[0]]); }; best[id] = ranked(all, function (p) { return r[1].indexOf(GROUP[p.pos]) >= 0 && worth[id](p) > 0; }, worth[id]); });
+    return {best: best, worth: worth};
+  }
+  // Votes if they were cast today, in percent, for the first few names.
+  function ballots(list, worth, n) {
+    var top = list.slice(0, n || 8), lead = top.length ? worth(top[0]) : 0, w = top.map(function (p) { return Math.exp(13 * (worth(p) / (lead || 1) - 1)); }), all = sum(w, function (v) { return v; }) || 1;
+    return w.map(function (v) { return Math.round(v / all * 100); });
   }
   // players: {id, n, club, pos, s (season stats), ovr, start}. award: the
   // league's own vote. me: your player's id.
@@ -394,7 +418,7 @@
   var Life = {estate: estate, quote: quote, buy: buy, sell: sell, sale: sale, payDown: payDown, addUpgrade: addUpgrade, upgradeCost: upgradeCost, houseWeek: houseWeek, askingPrice: askingPrice,
     homeBills: homeBills, equity: equity, residence: residence, upkeep: upkeep, mortgage: mortgage, rentIncome: rentIncome, paycheck: paycheck, risk: risk, injure: injure, heal: heal, hurts: hurts,
     gameDay: gameDay, birthday: birthday, rankFor: rankFor, compFor: compFor, starsFor: starsFor, composite: composite, classList: classList, recruitRank: recruitRank, measurables: measurables,
-    grant: grant, legacyPoints: legacyPoints, draftBoost: draftBoost, awardBook: awardBook, schoolAwards: schoolAwards, collegeTrophies: collegeTrophies, smallTrophies: smallTrophies, proTrophies: proTrophies, noise: noise,
+    grant: grant, legacyPoints: legacyPoints, draftBoost: draftBoost, awardBook: awardBook, schoolAwards: schoolAwards, collegeTrophies: collegeTrophies, smallTrophies: smallTrophies, proTrophies: proTrophies, proRaces: proRaces, ballots: ballots, PRO: PRO, noise: noise,
     use: function (builder, awards) { B = builder; A = awards; }};
   if (node) { module.exports = Life; return; }
 
@@ -407,7 +431,7 @@
   function cash(n) { return (n < 0 ? '-$' : '$') + Math.abs(Math.round(num(n))).toLocaleString('en-US'); }
   function brief(n) { n = num(n); return n >= 1e6 ? '$' + (Math.round(n / 1e4) / 100) + 'M' : '$' + Math.round(n / 1000) + 'K'; }
   function poster(s) { return function (amount, label) { Soc.ledger(s, Math.round(amount), label); }; }
-  function pointsTo(s) { return function (n) { var d = Dev.progress(s); d.points += n; s.development = d; }; }
+  function pointsTo(s) { return function (n) { var d = Dev.progress(s); d.points += n * 100; s.development = d; }; } // 100 XP for each point an award is worth
   function fullName(x) { return B.nameOf(x, 'fname') + ' ' + B.nameOf(x, 'lname'); }
   function average(s) { var z = s.season || {}; return num(z.rating) / Math.max(1, num(z.g)); }
 
@@ -481,6 +505,9 @@
     });
     return {players: players, heisman: A.watch(input).heisman, tier: input.teams[me] ? 1 : 0};
   }
+  // For the League tab: everybody in every college race, best first.
+  Life.collegeField = function (x) { var r = readCollege(x), v = collegeTrophies(r.players, r.heisman); return {best: v.best, worth: v.worth, tier: r.tier}; };
+  Life.proPlayers = proPlayers;
   var races = {key: '', rows: []};
   function collegeRace(x) {
     var key = x.key + x.m.gmlmyteam_id;
@@ -514,8 +541,9 @@
     });
   }
   function proPlayers() {
-    var st = root.RBC27ProLeague.state(), out = [];
-    (st && st.teams || []).forEach(function (team, club) { team.forEach(function (p) { out.push({id: p.id, n: p.name, club: club, pos: p.pos, s: p.seasonStats || {}, ovr: p.ovr, age: p.age}); }); });
+    var st = root.RBC27ProLeague.state(), out = [], drafted = {};
+    (st && st.picks || []).forEach(function (k) { drafted[k[2]] = 1; });
+    (st && st.teams || []).forEach(function (team, club) { team.forEach(function (p) { out.push({id: p.id, n: p.name, club: club, pos: p.pos, s: p.seasonStats || {}, ovr: p.ovr, age: p.age, rookie: !!drafted[p.id] || p.rbCareerRookieYear === st.year}); }); });
     return out;
   }
   function proVote(x) {
@@ -763,7 +791,7 @@
     out += box(344, 33, 126, 27) + text(won + (won === 1 ? ' AWARD' : ' AWARDS'), 350, 33, 114, 14, 8, gold) + text('LEGACY +' + legacyPoints(s), 350, 46, 114, 12, 7, green);
     if (tab === 0) {
       rows = book.list.map(function (e) { return {title: (D.AWARDS[e.a] || [e.a])[0], left: e.y, right: e.r === 'FINALIST' ? 'FINALIST' : e.d || 'WON', me: e.r !== 'FINALIST', icon: e.r === 'FINALIST' ? 'medals' : 'cup'}; });
-      note = 'Awards pay skill points, badge points and fame.';
+      note = 'Awards pay XP, badge boosts and fame.';
     } else if (x.setup) {
       rows = ['gatorade', 'usarmy', 'maxpreps', 'mrfootball', 'gatstate', 'allstate', 'allregion'].map(function (id, i) {
         return {title: D.AWARDS[id][0], left: ['Be the #1 recruit in the country', 'Finish in the national top 100', 'Top 75 with a strong season', 'Be #1 in your state', 'Top 2 in your state, great season', 'Top 12 in your state or a huge season', 'Average a 7.5 game rating'][i], right: '', icon: 'star_b'};
@@ -858,7 +886,7 @@
     if (x.pro) {
       var id = x.pro.player && x.pro.player.id, players = x.preview ? [] : proPlayers().filter(function (p) { return p.pos !== 'P' && p.pos !== 'K'; }).map(function (p) {
         var g = GROUP[p.pos], games = Math.max(1, num(p.s.games)), made = g && g !== 'OL' ? production(p.pos, p.s) / GOOD[g] * 17 / games : .8;
-        return Object.assign(p, {score: p.ovr + clamp((made - .8) * 4, -2, 4) * Math.min(1, games / 9)});
+        return Object.assign(p, {score: p.ovr + clamp((made - .8) * 3, -1.5, 3) * Math.min(1, games / 17)});
       }).sort(function (a, b) { return b.score - a.score; });
       var place = players.findIndex(function (p) { return p.id === id; }) + 1, same = players.filter(function (p) { return GROUP[p.pos] === GROUP[x.pos]; }), spot = same.findIndex(function (p) { return p.id === id; }) + 1;
       tab = f.tab || 0;

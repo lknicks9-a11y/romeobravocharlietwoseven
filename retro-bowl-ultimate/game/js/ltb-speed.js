@@ -299,8 +299,65 @@
     try { run(true); saveNow(); if (root.RBC27Journey && root.RBC27Journey.saveNow) root.RBC27Journey.saveNow(); } finally { settling = false; }
   };
   // Anything that asks "is it safe to leave?" gets the waiting save made first.
-  var unsaved = store && store.unsavedWrites;
-  if (typeof unsaved === 'function') store.unsavedWrites = function () { root.LTBSpeed.settle(); return unsaved.apply(this, arguments); };
+  // The game counted a deleted save as one still to be written, and nothing ever
+  // ticked it off. After one delete it said "still saving" until the page was
+  // loaded again, so no other career could be opened. Each write and each delete
+  // is followed here, and done when the browser's storage says it is.
+  var unsaved = store && store.unsavedWrites, dead = '', done = {}, followed = {}, gone = {}, names = {};
+  function follow(name) {
+    var rev = store.revision(name);
+    names[name] = true;
+    if (!rev || followed[name] === rev) return;
+    followed[name] = rev;
+    store.confirmed(name, rev).then(function (ok) { if (ok || (gone[name] === rev && !store.error(name))) done[name] = Math.max(done[name] || 0, rev); });
+  }
+  function waitingFor() {
+    if (!unsaved.call(store)) return [];
+    return Object.keys(names).filter(function (name) {
+      if (!(store.revision(name) > (done[name] || 0))) return false;
+      follow(name);
+      return true;
+    });
+  }
+  if (typeof unsaved === 'function') {
+    for (var slot = 1; slot <= 10; slot++) { var own = 'savedata' + (slot === 1 ? '' : slot) + '.ini'; names[own] = names['backup_' + own] = true; }
+    var put = store.write, erase = store.deleteFile;
+    store.write = function (name, text, how) {
+      // The career in play was deleted or replaced, but the game still has it open: it may not write it back.
+      if (dead && how !== 'import' && String(name).replace(/^backup_/, '') === dead) { stats.kept_out = (stats.kept_out || 0) + 1; return true; }
+      var ok = put.apply(this, arguments);
+      if (ok) follow(String(name));
+      return ok;
+    };
+    store.deleteFile = function (name) {
+      var result = erase.apply(this, arguments);
+      gone[name] = store.revision(name);
+      follow(String(name));
+      return result;
+    };
+    store.unsavedWrites = function () { root.LTBSpeed.settle(); return waitingFor().length > 0; };
+  }
+  // Make the waiting save and say when everything is stored. False if something could not be.
+  root.LTBSpeed.whenSaved = function () {
+    root.LTBSpeed.settle();
+    var late = new Promise(function (ok) { root.setTimeout(function () { ok(false); }, 20000); });
+    function wait() {
+      var left = waitingFor();
+      if (!left.length) return true;
+      return Promise.all(left.map(function (name) { return store.confirmed(name, store.revision(name)); })).then(function () {
+        return left.some(function (name) { return store.error(name); }) ? false : wait();
+      });
+    }
+    return Promise.race([Promise.resolve().then(wait), late]);
+  };
+  // The save in play was deleted or replaced. Forget what was still to be saved of
+  // it, and keep it out until the next one is loaded. No name: all is well again.
+  root.LTBSpeed.abandon = function (name) {
+    dead = name || '';
+    if (!dead) return;
+    soon = null; job = null; jobs2.length = 0; kept = null;
+    if (root.RBC27Journey && root.RBC27Journey.drop) root.RBC27Journey.drop();
+  };
   root.LTBSpeed.waiting = function () { return !!soon || jobs2.length > 0; };
   function without(fn, self, args, instead) {
     var save = root.gml_Script_s_savegame;

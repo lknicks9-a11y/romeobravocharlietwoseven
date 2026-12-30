@@ -585,6 +585,10 @@
     if(!careerLoading.parentNode)document.body.appendChild(careerLoading);
     careerLoading.style.display="flex";root.style.display="none";
   }
+  function hideCareerLoading(){
+    loadingCareer=false;
+    careerLoading.style.display="none";root.style.display="flex";
+  }
   function show() {
     mount();
     if(loadingCareer){showCareerLoading();tick();return;}
@@ -617,6 +621,7 @@
   // the new-dynasty intro if they never finished it.
   function slotLabel(slot) { return window.RBC27Saves.label?.(slot) || slot; }
   function activeKind() {
+    if (window.RBC27Saves?.erased?.()) return slotKind; // LTB: the save in play was just deleted
     return careerLoaded() ? "career" : "dynasty";
   }
   function slotsOn() {
@@ -833,11 +838,43 @@
     slotPage = active < 0 ? 0 : Math.floor(active / PER_PAGE);
     renderSlots();
   }
+  // The DELETE button that is waiting for its second tap says so.
+  function armDelete(slot) {
+    for (const b of $("rbh-slots").querySelectorAll('[data-slot-act="delete"]')) {
+      const on = Number(b.dataset.slot) === slot;
+      b.textContent = on ? "SURE?" : "DELETE";
+      b.style.setProperty("--rbc-ui-fill", on ? "#a3202c" : "");
+    }
+  }
   function hideSlots() {
     root.classList.remove("rbh-show-slots");
   }
   let pendingDelete = 0;
+  // LTB: one press is enough. If the game in play is still being stored, wait
+  // for that behind the loading screen, then go. It used to say "try again".
+  let leaving = false, goAnyway = 0;
+  async function leaveFor(slot, label, career, newPro, prepare) {
+    if (leaving) return;
+    leaving = true;
+    if (career) showCareerLoading(); else toast("LOADING SLOT " + label + "...");
+    let r = "busy";
+    try {
+      await new Promise((done) => setTimeout(done, 40)); // let that show first
+      const stored = await window.RBC27Saves.whenSaved();
+      if (stored || Date.now() < goAnyway) {
+        prepare();
+        r = window.RBC27Saves.select(slot, career, false, newPro, !stored);
+      }
+    } catch (e) { console.warn("[RBC27 Home] Could not change saves", e); }
+    if (r === true) return; // the page is loading that save
+    leaving = false;
+    if (career) hideCareerLoading();
+    if (r === "locked") { toast("THIS SAVE IS UNAVAILABLE"); return; }
+    goAnyway = Date.now() + 9000;
+    toast("THE GAME IN PLAY COULD NOT BE SAVED. PRESS AGAIN TO GO ON");
+  }
   async function slotAction(act, slot) {
+    if (leaving) return;
     const saves = window.RBC27Saves;
     const selected = shownSlots().find(info => info.slot === slot);
     if (!selected || selected.locked) return;
@@ -864,28 +901,24 @@
       const wasCareer = careerLoaded();
       const hs = window.RBC27HighSchoolDynasty;
       if (act === "newhs" && (!info?.empty || info.careerSlot || !hs?.enabled())) return;
-      if (info?.empty && !newPro && hs) hs.begin(slot, act === "newhs");
-      if (info && info.empty && !newPro && window.RBC27Career) window.RBC27Career.prepareNew(info.file, act === "newcareer");
+      const prepare = () => {
+        if (info?.empty && !newPro && hs) hs.begin(slot, act === "newhs");
+        if (info && info.empty && !newPro && window.RBC27Career) window.RBC27Career.prepareNew(info.file, act === "newcareer");
+      };
       // Same slot, same kind of game: just go in. A new kind reloads into it.
       const sameKind = !(info && info.empty) || (act === "newcareer") === wasCareer;
-      if (slot === saves.active() && sameKind) { hideSlots(); return openDynasty(true,newPro); }
+      if (slot === saves.active() && sameKind && !saves.erased?.()) { prepare(); hideSlots(); return openDynasty(true,newPro); }
       const career = act === "newcareer" || !!(info && info.career);
-      const r = saves.select(slot,career,false,newPro);
-      if (r === "busy") toast("STILL SAVING, TRY AGAIN IN A MOMENT");
-      else if (r === "locked") toast("THIS SAVE IS UNAVAILABLE");
-      else if (r && career) showCareerLoading();
-      else if (r) toast("LOADING SLOT " + label + "...");
-      return;
+      return leaveFor(slot, label, career, newPro, prepare);
     }
     if (act === "hscontinue") {
       const info = selected;
-      window.RBC27Career.prepareNew(info.file, true, true);
-      if (slot === saves.active() && careerLoaded()) { hideSlots(); return openDynasty(true); }
-      const r = saves.select(slot,true);
-      if (r === "busy") toast("STILL SAVING, TRY AGAIN IN A MOMENT");
-      else if (r === "locked") toast("THIS SAVE IS UNAVAILABLE");
-      else if (r) showCareerLoading();
-      return;
+      const prepare = () => window.RBC27Career.prepareNew(info.file, true, true);
+      if (slot === saves.active() && !saves.erased?.()) {
+        prepare();
+        if (careerLoaded()) { hideSlots(); return openDynasty(true); }
+      }
+      return leaveFor(slot, info.label || slot, true, false, prepare);
     }
     if (act === "import") { importSlot = slot; fileInput.click(); return; }
     if (act === "export") {
@@ -898,19 +931,22 @@
     if (act === "delete") {
       // Two taps: the first arms it, the second (within 3 s) deletes.
       const n = selected.label || slot;
-      if (pendingDelete !== slot) { pendingDelete = slot; toast("TAP DELETE AGAIN TO ERASE SLOT " + n); setTimeout(() => { pendingDelete = 0; }, 3000); return; }
-      pendingDelete = 0;
-      const file = selected.file;
-      if (file && window.RBC27Career && window.RBC27Career.hsSaved && window.RBC27Career.hsSaved(file)) {
-        window.RBC27Career.hsKeep(null, null, file); // the high school season (no save file yet)
-        toast("SLOT " + n + " ERASED"); renderSlots(); return;
-      }
-      if (slot === saves.active?.()) {
-        if (!(await saves.removeActive(slot))) toast("STILL SAVING. TRY AGAIN");
+      if (pendingDelete !== slot) {
+        pendingDelete = slot; toast("TAP DELETE AGAIN TO ERASE SLOT " + n); armDelete(slot);
+        setTimeout(() => { if (pendingDelete === slot) { pendingDelete = 0; armDelete(0); } }, 4000);
         return;
       }
-      if (await saves.remove(slot)) { toast("SLOT " + n + " ERASED"); renderSlots(); }
-      else toast("COULD NOT DELETE SLOT " + n);
+      pendingDelete = 0;
+      // LTB: gone at once, the one in play too. A slot can hold a high school
+      // season, a save file, or both: all of it goes.
+      let ok;
+      if (slot === saves.active?.()) ok = saves.removeActive(slot);
+      else {
+        window.RBC27Career?.hsKeep?.(null, null, selected.file);
+        ok = selected.empty || saves.remove(slot);
+      }
+      toast(ok ? "SLOT " + n + " ERASED" : "COULD NOT DELETE SLOT " + n);
+      renderSlots();
     }
   }
 

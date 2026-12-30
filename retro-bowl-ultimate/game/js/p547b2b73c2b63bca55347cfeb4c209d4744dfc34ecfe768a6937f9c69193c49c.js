@@ -13,14 +13,14 @@
     var trust = Number(m.gmlrelationship_boss) || 0;
     var key = r.benched ? 'coachBenched' : r.warning ? 'coachWarn' : trust >= 60 ? 'coachHappy' : 'coachOk';
     var list = (E && E.LINES[key]) || [''];
-    return list[(Number(m.gmlweek) + Number(m.gmlyear)) % list.length];
+    return E.fill(list[(Number(m.gmlweek) + Number(m.gmlyear)) % list.length], {pos: s && s.position});
   }
 
   function draw(m, ui) {
     var s = C.state(m), r = W.qbRoom(m), k = C.knobs(), p = C.qb(m), rotation = W.rotation(m);
     var plan = rotation?.plan;
     if (rotation) r = Object.assign({myBars:C.bars(p)}, rotation.depth, {benched: !plan.starter});
-    if (!s || !r || !p) return ui.text(24, 80, 'NO QB ROOM YET.');
+    if (!s || !r || !p) return ui.text(24, 80, 'NO DEPTH CHART YET.');
     var h = '', esc = ui.esc;
     var key = W.weekKey(m), used = B.actionUsed(s, key), pos = s.position || 'QB';
     var canPractice = !plan || (plan.available && Number(C.get(p, 'condition')) > k.crPracticeEnergy);

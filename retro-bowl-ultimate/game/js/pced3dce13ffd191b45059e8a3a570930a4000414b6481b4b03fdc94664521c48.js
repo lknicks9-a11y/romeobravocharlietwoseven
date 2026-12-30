@@ -515,7 +515,7 @@
   }
   relationshipPage('textFirst',(x,d,p) => {
     const tick = d.tick;
-    return panel('TEXT FIRST',p.name + ' / ONE FREE TEXT A WEEK',love.starters.map(([label,pairs,e],i) => {
+    return panel('TEXT FIRST',p.name + ' / ONE FREE TEXT A WEEK',fitted(love.starters).map(([label,pairs,e],i) => {
       const turns = p.openers || {};
       const [sent,reply] = pairs[(turns[i] || 0) % pairs.length];
       return item(label,d.used.opener ? 'Sent this week' : sent,() => {
@@ -541,7 +541,7 @@
   });
   relationshipPage('dateIdeas',(x,d,p) => panel('DATE IDEAS',
     (d.away ? 'LONG DISTANCE' : p.name) + ' / 1 TIME / ' + cash(x.s.money || 0),
-    love.dates.filter(row => !d.away || row[5]).map(([label,cost,e,caption,next]) =>
+    fitted(love.dates).filter(row => !d.away || row[5]).map(([label,cost,e,caption,next]) =>
       act(x,'date',label,(cost ? cash(cost) : 'FREE') + ' / ' + changes(e),e,cost,() => {
         note(d,p.name + ' / ' + label,caption,true);
         queue(d,next,1);
@@ -1016,13 +1016,18 @@
   // A reply is free unless the player commits to an activity.
   var privateStories = ['private','waiting','space','relief'];
   var partnerStories = ['distance','photo','kitchen','tickets',...privateStories,...Object.keys(love.stories)];
+  // LTB: the words that depend on your position ($role, $miss...) are filled in here.
+  function fitted(v) {
+    var W = root.LTBWords;
+    return !W ? v : typeof v === 'string' ? W.fill(v) : Array.isArray(v) ? v.map(fitted) : v;
+  }
   var stories = {
     ...love.stories,
-    film:['POSITION ROOM','Coach found a missed read. Stay late?',[
+    film:['POSITION ROOM','Coach found $miss on film. Stay late?',[
       ['STAY FOR FILM','Staff +8, stress +4',{coord:8,stress:4,focus:3},"Good. Grab a chair. You control the remote today.",'mentor',1],
-      ['GO REST','Stress -8, staff -2',{stress:-8,coord:-2},"All right. Be ready to talk coverage tomorrow."]]],
-    mentor:['PAUSE THE TAPE','A freshman struggles with the same read.',[
-      ['TEACH THE READ','Team +8, staff +4',{team:8,coord:4},"Oh! I kept watching the wrong shoulder. Thanks.",'thankyou',1],
+      ['GO REST','Stress -8, staff -2',{stress:-8,coord:-2},"All right. Be ready to talk about it tomorrow."]]],
+    mentor:['PAUSE THE TAPE','A freshman $role struggles with $same.',[
+      ['TEACH HIM','Team +8, staff +4',{team:8,coord:4},"Oh! I kept looking at the wrong thing. Thanks.",'thankyou',1],
       ['PROTECT MY SPOT','Focus +6, team -4',{focus:6,team:-4},"Okay. I'll ask somebody else."]]],
     thankyou:['GROUP CHAT','The rookie credits you in an interview.',[
       ['GIVE PROPS BACK','Team +7, rep +4',{team:7,rep:4},"You made my mom's day. She saved the clip twice."],
@@ -1068,7 +1073,7 @@
       ['SUGGEST A TUTOR','Focus +3, stress -3',{focus:3,stress:-3},"Good call. I'll ask after class."]]],
     mascot:['MASCOT MISSING','Our mascot called in sick. You fit the head. Please say yes.',[
       ["I'M IN",'Team +7, joy +5',{team:7,joy:5},"You're a lifesaver. The head has a fan now!",'mascotClip',1],
-      ['ASK THE KICKER','Focus +4',{focus:4},"He said yes before I finished the question."]]],
+      ['ASK THE $CLOWN','Focus +4',{focus:4},"He said yes before I finished the question."]]],
     mascotClip:['HALFTIME HERO','The clip of you falling down the stairs in costume is up to 20,000 views.',[
       ['POST THE OUTTAKES','Fans +140, joy +6',{fans:140,joy:6},"The slow motion really captures the panic."],
       ['DENY EVERYTHING','Stress -4, rep -1',{stress:-4,rep:-1},"Fair. For the record, that was some other bird."]]],
@@ -1123,7 +1128,7 @@
   }
   var decision;
   function decisions(d) {
-    return due(d).map(v => item(stories[v.id][0],privateStories.includes(v.id) ? 'Private message / ' + v.partner : stories[v.id][1],() => {
+    return due(d).map(v => item(fitted(stories[v.id][0]),privateStories.includes(v.id) ? 'Private message / ' + v.partner : fitted(stories[v.id][1]),() => {
       if (!d.stories.includes(v)) return;
       decision = v.id;
       if (!v.read) { v.read = true; H.save(); }
@@ -1142,7 +1147,7 @@
       return {...panel(receipt.title,receipt.reply,[link('MESSAGES','See other conversations','messages')]),receipt,sender:receipt.partner};
     var q = due(d).find(v => v.id === decision) || due(d)[0];
     if (!q) return panel('MESSAGES','CAUGHT UP',[link('OPEN CALENDAR','Make plans','calendar')]);
-    var event = stories[q.id];
+    var event = fitted(stories[q.id]);
     var items = event[2].map(([label,detail,e,reply,next,time=0]) => {
       const row = action(x,'event-' + q.id,label,detail,time,e.money < 0 ? -e.money : 0,() => {
         d.stories = d.stories.filter(v => v !== q);
